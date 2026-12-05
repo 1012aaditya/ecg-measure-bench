@@ -1,0 +1,15 @@
+# Math truth vs pixel truth (agreement gate)
+adjudication:
+  hr_bpm: 2
+  pr_ms: 10
+  qrs_ms: 10
+  qt_ms: 20
+  qtc_f_ms: 20
+
+# Model answer vs reference (scoring). hr uses max(abs, pct * truth).
+scoring:
+  hr_bpm: {abs: 5, pct: 0.05}
+  pr_ms: {abs: 20}
+  qrs_ms: {abs: 20}
+  qt_ms: {abs: 40}
+  qtc_f_ms: {abs: 40}

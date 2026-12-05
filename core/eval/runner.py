@@ -1,0 +1,56 @@
+"""Model runner (LiteLLM) with the single primary prompt, cache and manifest."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import time
+from pathlib import Path
+
+PROMPT_VERSION = "v1"
+PRIMARY_PROMPT = """You are shown a standard 12-lead ECG printout (3x4 layout with a lead II rhythm strip).
+Read the paper speed and gain from the image itself.
+
+Task: {question}
+
+You may reason briefly first. Then end your reply with exactly one JSON object on its own line:
+{{"value": <number or null>, "unit": "{unit}", "measurable": <true|false>, "confidence": <0-100>}}
+Use "measurable": false and "value": null if the image does not allow a reliable measurement."""
+
+
+def _b64(path: str) -> str:
+    return base64.b64encode(Path(path).read_bytes()).decode()
+
+
+def image_hash(path: str) -> str:
+    return "sha256:" + hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def call_model(model: str, image_path: str, question: dict, cache_dir: Path, max_tokens=1500) -> dict:
+    import litellm
+    prompt = PRIMARY_PROMPT.format(question=question["text"], unit=question["unit"])
+    key = hashlib.sha256(f"{model}|{PROMPT_VERSION}|{image_hash(image_path)}|{prompt}".encode()).hexdigest()
+    cache = cache_dir / f"{key}.json"
+    if cache.exists():
+        return json.loads(cache.read_text())
+    msg = [{"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_b64(image_path)}"}},
+        {"type": "text", "text": prompt},
+    ]}]
+    t0 = time.time()
+    r = litellm.completion(model=model, messages=msg, max_tokens=max_tokens, temperature=0)
+    try:
+        cost = litellm.completion_cost(completion_response=r)
+    except Exception:  # model missing from LiteLLM's price table
+        cost = None
+    out = {
+        "model": model,
+        "qid": question["qid"],
+        "raw": r.choices[0].message.content,
+        "latency_s": round(time.time() - t0, 2),
+        "usage": {"in": r.usage.prompt_tokens, "out": r.usage.completion_tokens},
+        "cost_usd": cost,
+    }
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out))
+    return out
