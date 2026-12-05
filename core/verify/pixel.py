@@ -19,6 +19,8 @@ from PIL import Image
 from core.render.paper import LAYOUT, row_baseline_mm
 from core.signal.model import LEADS, BOUNDARY_FRAC, MIN_AMP, VISIBLE
 
+PIXEL_VERSION = "v1"
+
 SUSTAIN_S = 0.006
 FS = 1000
 

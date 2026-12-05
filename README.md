@@ -11,7 +11,7 @@ Status: **Step 1 slice** — normal sinus rhythm, clean images, 5 global measure
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pytest -q                                              # 27 tests: lead coherence, Fridericia, normaliser
+pytest -q                                              # 61 tests: lead coherence, Fridericia, per-beat model, normaliser
 ```
 
 ## Generate and verify

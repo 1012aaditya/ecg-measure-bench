@@ -11,6 +11,9 @@ PARAMS = ["hr_bpm", "pr_ms", "qrs_ms", "qt_ms", "qtc_f_ms"]
 def adjudicate(math: dict, pixel: dict | None, pixel_error: str | None = None) -> dict:
     out = {}
     for k in PARAMS:
+        if math.get(k) is None:  # not defined for this ECG (e.g. PR in AF)
+            out[k] = {"status": "not_applicable"}
+            continue
         if pixel is None:
             out[k] = {"status": "disagree", "cause": "digitisation", "detail": pixel_error}
             continue

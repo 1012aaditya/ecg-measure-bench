@@ -29,6 +29,12 @@ def git_commit():
         return None
 
 
+def _versions(reg: dict, key: str):
+    """Version(s) the dataset was built with, read from the registry (not the current code)."""
+    vs = sorted({r.get(key) for r in reg.values() if r.get(key)})
+    return vs[0] if len(vs) == 1 else (vs or None)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/v1")
@@ -52,7 +58,8 @@ def main():
     models = a.models.split(",")
     manifest = {
         "experiment_id": exp_id, "run_type": "leaderboard", "dataset_version": data.name,
-        "generator_version": "v1", "renderer_version": "v1", "degrader_version": None,
+        **{k: _versions(reg, k) for k in ("generator_version", "renderer_version", "pixel_version")},
+        "degrader_version": None,
         "prompt_version": PROMPT_VERSION, "normalizer_version": RULES_VERSION,
         "models": models, "decoding": {"temperature": 0, "max_tokens": 1500},
         "split": a.split, "n_questions": len(qs), "started_at": datetime.now().astimezone().isoformat(),

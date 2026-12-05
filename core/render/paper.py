@@ -13,6 +13,8 @@ import matplotlib.pyplot as plt
 
 from core.signal.model import LEADS
 
+RENDERER_VERSION = "v1"
+
 LAYOUT = {
     "margin_left_mm": 12.0,      # calibration pulse sits inside this margin
     "top_mm": 14.0,

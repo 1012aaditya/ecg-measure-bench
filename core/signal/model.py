@@ -15,6 +15,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field, asdict
 import numpy as np
 
+# v2: per-beat model (Beat kinds, per-beat truth, median over normal beats).
+# Step 1 rhythms give identical truth to v1.
+GENERATOR_VERSION = "v2"
+
 LEADS = ["I", "II", "III", "aVR", "aVL", "aVF", "V1", "V2", "V3", "V4", "V5", "V6"]
 GROUPS = ("P", "QRS", "T")
 
@@ -118,25 +122,53 @@ def beat_anchors(p: ECGParams, duration=10.0) -> np.ndarray:
     return np.array(out)
 
 
-def synthesize(p: ECGParams, fs=1000, duration=10.0):
-    """Return (t, signals[12, n], anchors)."""
+# ---------- beats ----------
+# Every beat carries its own kind and wave list (times relative to its anchor,
+# the R centre). Truth is computed per beat; global measures take the median
+# over normal (sinus-conducted) beats. Kinds:
+#   "normal"  sinus P + conducted QRS + T
+#   "pvc"     premature ventricular beat: no P, wide QRS; excluded from PR/QRS/QT/QTc
+#   "dropped" P wave with no QRS (e.g. Mobitz I); not a ventricular beat
+BEAT_KINDS = ("normal", "pvc", "dropped")
+MEASURED_KINDS = ("normal",)          # beats that feed global interval truth
+VENTRICULAR_KINDS = ("normal", "pvc")  # beats that count towards heart rate
+
+
+@dataclass
+class Beat:
+    anchor: float     # s, R centre (for "dropped": where the R would have been)
+    kind: str
+    waves: list       # list[Wave], times relative to anchor
+
+
+def build_beats(p: ECGParams, anchors: np.ndarray) -> list:
+    """Step 1 rhythm: every beat is a normal beat sharing the template waves."""
+    return [Beat(float(a), "normal", p.waves) for a in anchors]
+
+
+def synthesize(p: ECGParams, fs=1000, duration=10.0, beats=None):
+    """Return (t, signals[12, n], beats)."""
     L = lead_matrix()
     t = np.arange(0, duration, 1 / fs)
-    anchors = beat_anchors(p, duration)
+    if beats is None:
+        beats = build_beats(p, beat_anchors(p, duration))
     sig = np.zeros((12, t.size))
-    for a in anchors:
-        for w in p.waves:
-            g = np.exp(-0.5 * ((t - a - w.t) / w.sigma) ** 2)
+    for b in beats:
+        for w in b.waves:
+            g = np.exp(-0.5 * ((t - b.anchor - w.t) / w.sigma) ** 2)
             sig += np.outer(L @ np.array(w.vec), g)
-    return t, sig, anchors
+    return t, sig, beats
 
 
-def lead_fiducials(p: ECGParams, dt=0.0002):
+def lead_fiducials(waves, dt=0.0002):
     """Per-lead onset/offset of each group relative to the beat anchor.
 
     Computed from each group's own clean component signal, so it is exact
     for the generator and independent of neighbouring waves.
+    Accepts a wave list (one beat) or an ECGParams (its template waves).
     """
+    if isinstance(waves, ECGParams):
+        waves = waves.waves
     L = lead_matrix()
     tt = np.arange(-0.6, 0.8, dt)
     out = {}
@@ -144,7 +176,7 @@ def lead_fiducials(p: ECGParams, dt=0.0002):
         out[lead] = {}
         for g in GROUPS:
             s = np.zeros_like(tt)
-            for w in p.waves:
+            for w in waves:
                 if w.group == g:
                     s += (L[li] @ np.array(w.vec)) * np.exp(-0.5 * ((tt - w.t) / w.sigma) ** 2)
             peak = np.abs(s).max()
@@ -157,65 +189,126 @@ def lead_fiducials(p: ECGParams, dt=0.0002):
 
 
 def global_intervals(fid: dict) -> dict:
+    """Global boundaries of one beat; None for a group not visible in any lead."""
     def collect(g, key):
         return [fid[l][g][key] for l in LEADS if fid[l][g] is not None]
-    p_on = min(collect("P", "on"))
-    q_on = min(collect("QRS", "on"))
-    q_off = max(collect("QRS", "off"))
-    t_off = max(collect("T", "off"))
+    p_ons, q_ons = collect("P", "on"), collect("QRS", "on")
+    q_offs, t_offs = collect("QRS", "off"), collect("T", "off")
+    p_on = min(p_ons) if p_ons else None
+    q_on = min(q_ons) if q_ons else None
+    q_off = max(q_offs) if q_offs else None
+    t_off = max(t_offs) if t_offs else None
     return {"p_on": p_on, "qrs_on": q_on, "qrs_off": q_off, "t_off": t_off,
-            "pr_s": q_on - p_on, "qrs_s": q_off - q_on, "qt_s": t_off - q_on}
+            "pr_s": None if p_on is None or q_on is None else q_on - p_on,
+            "qrs_s": None if q_on is None or q_off is None else q_off - q_on,
+            "qt_s": None if q_on is None or t_off is None else t_off - q_on}
+
+
+def beat_truth(beats: list) -> list:
+    """Fiducials and global boundaries per beat (shared wave lists computed once)."""
+    cache, out = {}, []
+    for b in beats:
+        key = id(b.waves)
+        if key not in cache:
+            fid = lead_fiducials(b.waves)
+            cache[key] = (fid, global_intervals(fid))
+        fid, g = cache[key]
+        out.append({"anchor": b.anchor, "kind": b.kind, "per_lead": fid, "global_rel": g})
+    return out
+
+
+def _median(vals):
+    vals = [v for v in vals if v is not None]
+    return float(np.median(vals)) if vals else None
+
+
+def _median_per_lead(bts: list) -> dict:
+    """Per-lead fiducials: median over beats where the group is visible in that lead."""
+    out = {}
+    for lead in LEADS:
+        out[lead] = {}
+        for g in GROUPS:
+            vis = [b["per_lead"][lead][g] for b in bts if b["per_lead"][lead][g] is not None]
+            out[lead][g] = None if not vis else {k: float(np.median([v[k] for v in vis]))
+                                                 for k in ("on", "off", "peak_mv")}
+    return out
 
 
 VISIBLE = (0.35, 9.9)  # anchors used for rate (rhythm strip, past the label zone)
 
+# How each reference value is defined (stored with the truth, copied to questions).
+SCOPES = {
+    "hr_bpm": "global: 60 / mean RR of ventricular beats on the lead II rhythm strip",
+    "pr_ms": "global: earliest P onset to earliest QRS onset across visible leads, median over normal beats",
+    "qrs_ms": "global: earliest QRS onset to latest QRS offset across visible leads, median over normal beats",
+    "qt_ms": "global: earliest QRS onset to latest T end across visible leads, median over normal beats",
+    "qtc_f_ms": "global: median QT / mean RR^(1/3), seconds (Fridericia)",
+}
 
-def truth(p: ECGParams, anchors: np.ndarray) -> dict:
-    fid = lead_fiducials(p)
-    g = global_intervals(fid)
-    vis = anchors[(anchors >= VISIBLE[0]) & (anchors <= VISIBLE[1])]
+
+def truth(p: ECGParams, beats: list) -> dict:
+    bt = beat_truth(beats)
+    anchors = np.array([b["anchor"] for b in bt])
+    vent = np.array([b["anchor"] for b in bt if b["kind"] in VENTRICULAR_KINDS])
+    vis = vent[(vent >= VISIBLE[0]) & (vent <= VISIBLE[1])]
     rr = float(np.mean(np.diff(vis)))
+    on_strip = [b for b in bt if b["kind"] in MEASURED_KINDS and VISIBLE[0] <= b["anchor"] <= VISIBLE[1]]
+    meas = on_strip or [b for b in bt if b["kind"] in MEASURED_KINDS]
+    g = {k: _median([b["global_rel"][k] for b in meas]) for k in
+         ("p_on", "qrs_on", "qrs_off", "t_off", "pr_s", "qrs_s", "qt_s")}
     qt = g["qt_s"]
+    ms = lambda x: None if x is None else x * 1000
     return {
         "hr_bpm": 60.0 / rr,
         "rr_s": rr,
-        "pr_ms": g["pr_s"] * 1000,
-        "qrs_ms": g["qrs_s"] * 1000,
-        "qt_ms": qt * 1000,
-        "qtc_f_ms": qt / rr ** (1 / 3) * 1000,
-        "qtc_b_ms": qt / rr ** 0.5 * 1000,
+        "pr_ms": ms(g["pr_s"]),
+        "qrs_ms": ms(g["qrs_s"]),
+        "qt_ms": ms(qt),
+        "qtc_f_ms": None if qt is None else qt / rr ** (1 / 3) * 1000,
+        "qtc_b_ms": None if qt is None else qt / rr ** 0.5 * 1000,
         "n_qrs_strip": int(vis.size),
+        "n_beats_measured": len(meas),
         "global_rel": g,
-        "per_lead": fid,
+        "per_lead": _median_per_lead(meas),
+        "scopes": SCOPES,
+        "beats": [{"anchor_s": b["anchor"], "kind": b["kind"],
+                   **{k.replace("_s", "_ms"): ms(b["global_rel"][k]) for k in ("pr_s", "qrs_s", "qt_s")}}
+                  for b in bt],
+        "_beat_truth": bt,          # full per-beat detail (not written to the registry)
+        "_anchors": anchors,
     }
 
 
-def plausible(p: ECGParams, tr: dict, anchors) -> tuple[bool, str]:
-    rr_min = float(np.min(np.diff(anchors)))
-    g = tr["global_rel"]
+def plausible(p: ECGParams, tr: dict, beats) -> tuple[bool, str]:
+    bt = tr["_beat_truth"]
     qtc = tr["qtc_f_ms"]
-    if not 330 <= qtc <= 600:
-        return False, f"QTcF {qtc:.0f} ms outside 330-600"
-    if tr["qt_ms"] / 1000 > 0.6 * rr_min:
-        return False, "QT longer than 60% of RR"
-    next_p_on = rr_min + g["p_on"]
-    if g["t_off"] + 0.080 > next_p_on:
-        return False, "T ends within 80 ms of next P onset"
-    for lead in LEADS:
-        if tr["per_lead"][lead]["QRS"] is None and lead in ("II",):
+    if qtc is None or not 330 <= qtc <= 600:
+        return False, f"QTcF {qtc} ms outside 330-600"
+    # Per pair of consecutive beats: QT within 60% of the following RR, and the
+    # T wave ends >= 80 ms before the next beat's P onset (if it has one).
+    for a, b in zip(bt[:-1], bt[1:]):
+        rr = b["anchor"] - a["anchor"]
+        ga, gb = a["global_rel"], b["global_rel"]
+        if ga["qt_s"] is not None and ga["qt_s"] > 0.6 * rr:
+            return False, "QT longer than 60% of RR"
+        if ga["t_off"] is not None and gb["p_on"] is not None and ga["t_off"] + 0.080 > rr + gb["p_on"]:
+            return False, "T ends within 80 ms of next P onset"
+    for b in bt:
+        if b["kind"] in VENTRICULAR_KINDS and b["per_lead"]["II"]["QRS"] is None:
             return False, "QRS not visible in lead II"
     return True, "ok"
 
 
 def generate(seed: int, max_tries=50):
+    """Return (params, t, signals, beats, truth) for the first plausible draw."""
     for k in range(max_tries):
         p = sample_params(seed * 1000 + k)
         p.seed = seed * 1000 + k
-        t, sig, anchors = synthesize(p)
-        tr = truth(p, anchors)
-        ok, why = plausible(p, tr, anchors)
+        t, sig, beats = synthesize(p)
+        tr = truth(p, beats)
+        ok, why = plausible(p, tr, beats)
         if ok:
-            return p, t, sig, anchors, tr
+            return p, t, sig, beats, tr
     raise RuntimeError(f"no plausible ECG for seed {seed}")
 
 
