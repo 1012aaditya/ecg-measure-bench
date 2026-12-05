@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from core.signal.model import generate, GENERATOR_VERSION
+from core.signal.model import generate, GENERATOR_VERSION, RHYTHMS
 from core.render.paper import render, RENDERER_VERSION
 from core.verify.pixel import measure, PIXEL_VERSION
 from core.verify.adjudicate import adjudicate, PARAMS
@@ -35,9 +35,16 @@ def _round_tree(x, nd=4):
     return _r(x, nd)
 
 
-def rhythm_of(beats) -> str:
-    kinds = {b.kind for b in beats}
-    return "normal_sinus" if kinds == {"normal"} else "+".join(sorted(kinds))
+def rhythm_for(seed: int, rhythms=RHYTHMS) -> str:
+    """Rhythm families are sampled evenly: seed i gets rhythms[i % len(rhythms)]."""
+    return rhythms[seed % len(rhythms)]
+
+
+INTERNAL = ("qrs_on_rel", "p_sigma", "fib")
+
+
+def rhythm_params(p) -> dict:
+    return _round_tree({k: v for k, v in p.extra.items() if k not in INTERNAL}, 4)
 
 
 def stratum(rec) -> str:
@@ -55,7 +62,9 @@ def agreement_table(reg: list) -> list[str]:
         groups["ALL"] = reg
     lines = []
     for name, rs in groups.items():
-        lines.append(f"[{name}]  n={len(rs)}")
+        n_ov = sum(bool(r["render"].get("overlap_leads")) for r in rs)
+        tries = np.mean([r["signal"].get("tries", 1) for r in rs])
+        lines.append(f"[{name}]  n={len(rs)}  lead overlap {n_ov}/{len(rs)}  mean draws {tries:.2f}")
         for k in PARAMS:
             st = [r["adjudication"][k]["status"] for r in rs]
             scored = [s for s in st if s != "not_applicable"]
@@ -71,13 +80,19 @@ def main():
     ap.add_argument("--n", type=int, default=30)
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--out", default="data/v1")
+    ap.add_argument("--rhythms", default="all",
+                    help="comma list of rhythm families, or 'all' (" + ",".join(RHYTHMS) + ")")
     a = ap.parse_args()
+    rhythms = RHYTHMS if a.rhythms == "all" else tuple(a.rhythms.split(","))
+    bad = [r for r in rhythms if r not in RHYTHMS]
+    if bad:
+        raise SystemExit(f"unknown rhythm(s): {bad}")
     out = Path(a.out)
     (out / "images").mkdir(parents=True, exist_ok=True)
     reg, qs = [], []
     for seed in range(a.start, a.start + a.n):
         ecg_id = f"ecg_{seed:06d}"
-        p, t, sig, beats, tr = generate(seed)
+        p, t, sig, beats, tr = generate(seed, rhythm=rhythm_for(seed, rhythms))
         img = out / "images" / f"{ecg_id}.png"
         meta = render(t, sig, img)
         try:
@@ -91,8 +106,9 @@ def main():
             "generator_version": GENERATOR_VERSION, "renderer_version": RENDERER_VERSION,
             "pixel_version": PIXEL_VERSION,
             "image": str(img.relative_to(out)), "render": meta,
-            "signal": {"rhythm": rhythm_of(beats), "axis_deg": _r(p.axis_deg, 4)},
-            "truth": {k: _r(v) for k, v in tr.items() if v is None or isinstance(v, (int, float))},
+            "signal": {"rhythm": p.rhythm, "axis_deg": _r(p.axis_deg, 4), "rhythm_params": rhythm_params(p),
+                       "tries": tr["tries"], "rejections": tr["rejections"]},
+            "truth": {k: _r(v) for k, v in tr.items() if k != "tries" and (v is None or isinstance(v, (int, float)))},
             "scopes": tr["scopes"],
             "beats": _round_tree(tr["beats"], 4),
             "pixel": None if pix is None else _round_tree(pix, 4),

@@ -3,21 +3,21 @@
 Synthetic 12-lead ECG images with verified interval measurements, for testing whether
 frontier vision models can *measure* an ECG. Innodata Frontier AI Hackathon 2026, Track 2.
 
-Status: **Step 1 slice** — normal sinus rhythm, clean images, 5 global measurements
-(HR, PR, QRS, QT, QTcF), Claude models via LiteLLM.
+Status: **Step 2b** — 9 rhythm families (sinus brady/tachy/arrhythmia, AF, PVCs, 1st-degree AVB,
+Mobitz I, BBB), clean images, 5 global measurements (HR, PR, QRS, QT, QTcF), Claude models via LiteLLM.
 
 ## Setup
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pytest -q                                              # 61 tests: lead coherence, Fridericia, per-beat model, normaliser
+pytest -q                                              # 189 tests: lead coherence, Fridericia, per-beat model, 9 rhythms, pixel per rhythm, normaliser
 ```
 
 ## Generate and verify
 
 ```bash
-python -m scripts.generate --n 30 --out data/v1
+python -m scripts.generate --n 30 --out data/v1      # all 9 rhythms; --rhythms normal_sinus for Step 1 style
 ```
 
 For each ECG this samples parameters, synthesises 12 coherent leads, renders the paper,

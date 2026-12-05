@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 
 from core.signal.model import LEADS
 
-RENDERER_VERSION = "v1"
+RENDERER_VERSION = "v2"  # v2: images unchanged; metadata reports leads that leave their row
 
 LAYOUT = {
     "margin_left_mm": 12.0,      # calibration pulse sits inside this margin
@@ -38,6 +38,24 @@ def page_size_mm(speed: float):
     w = LAYOUT["margin_left_mm"] + LAYOUT["duration_s"] * speed + 6
     h = LAYOUT["top_mm"] + 4 * LAYOUT["row_h_mm"] + 4
     return w, h
+
+
+def row_overlap(t, sig, gain) -> list:
+    """Leads whose drawn trace leaves its own row band (enters the row above or below)."""
+    idx = {l: i for i, l in enumerate(LEADS)}
+    up = LAYOUT["row_h_mm"] * LAYOUT["baseline_frac"] / gain          # mV above baseline
+    down = LAYOUT["row_h_mm"] * (1 - LAYOUT["baseline_frac"]) / gain  # mV below baseline
+    out = []
+    for c, col in enumerate(LAYOUT["cols"]):
+        m = (t >= c * LAYOUT["panel_s"]) & (t < (c + 1) * LAYOUT["panel_s"])
+        for lead in col:
+            v = sig[idx[lead], m]
+            if v.max() > up or v.min() < -down:
+                out.append(lead)
+    v = sig[idx[LAYOUT["rhythm_lead"]]]
+    if v.max() > up or v.min() < -down:
+        out.append("rhythm_" + LAYOUT["rhythm_lead"])
+    return out
 
 
 def render(t, sig, path, speed=25.0, gain=10.0, dpi=300, header=None, annotation=None):
@@ -87,7 +105,9 @@ def render(t, sig, path, speed=25.0, gain=10.0, dpi=300, header=None, annotation
     if annotation:
         ax.text(ml + 90, 6, annotation, fontsize=7, color="black")
 
+    overlap = row_overlap(t, sig, gain)
     fig.savefig(path, dpi=dpi, facecolor="white")
     plt.close(fig)
     return {"speed_mm_s": speed, "gain_mm_mv": gain, "dpi": dpi, "layout": "3x4+II",
-            "page_mm": [W, H], "annotation": annotation}
+            "page_mm": [W, H], "annotation": annotation,
+            "overlap_leads": overlap}

@@ -17,6 +17,9 @@ def adjudicate(math: dict, pixel: dict | None, pixel_error: str | None = None) -
         if pixel is None:
             out[k] = {"status": "disagree", "cause": "digitisation", "detail": pixel_error}
             continue
+        if pixel.get(k) is None:
+            out[k] = {"status": "disagree", "cause": "digitisation", "detail": "pixel pipeline found no value"}
+            continue
         diff = pixel[k] - math[k]
         tol = TOL["adjudication"][k]
         if abs(diff) <= tol:
