@@ -11,11 +11,19 @@ TEMPLATES = {
 
 
 def make_questions(image_id: str, ecg_id: str, reference: dict, adjudication: dict,
-                   variant: str = "base", twin_image_id: str | None = None) -> list[dict]:
-    """One question per adjudicated-agree parameter of one image."""
+                   variant: str = "base", twin_image_id: str | None = None,
+                   verified_by: dict | None = None) -> list[dict]:
+    """One question per verified parameter of one image.
+
+    Verified = adjudicated agree on this image, or, for signal-noise variants, on the
+    clean twin (`verified_by` = the twin's adjudication); the reference is the same
+    generator truth either way. `pixel_status` keeps this image's own adjudication
+    (on a noisy image: whether classical CV could still recover the value).
+    """
+    gate = adjudication if verified_by is None else verified_by
     qs = []
     for key, (tier, text, unit) in TEMPLATES.items():
-        if adjudication[key]["status"] != "agree":
+        if gate[key]["status"] != "agree":
             continue
         qs.append({
             "qid": f"{image_id}-{key}",
@@ -29,5 +37,7 @@ def make_questions(image_id: str, ecg_id: str, reference: dict, adjudication: di
             "text": text,
             "unit": unit,
             "answer": round(reference[key], 1),
+            "verified_on": "image" if verified_by is None else "clean_twin",
+            "pixel_status": adjudication[key]["status"],
         })
     return qs

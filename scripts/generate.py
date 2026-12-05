@@ -1,8 +1,10 @@
 """Generate, render, verify and write questions for N ECGs.
 
-Each ECG (seed) is rendered twice: the base image (25 mm/s, 10 mm/mV, 300 dpi,
-3x4+II, red grid, no annotation) and one single-knob variant, whose clean twin
-is the base. Every image is verified and questioned on its own.
+Each ECG (seed) gives three images: the base (25 mm/s, 10 mm/mV, 300 dpi, 3x4+II,
+red grid, no annotation, clean signal), one single-knob print variant, and one
+signal-noise variant (base print settings). The base is the clean twin of both.
+Print variants are verified on their own pixels; noise variants are verified on
+the clean twin (same truth), and their own pixel result is kept as `pixel_status`.
 
 Usage: python -m scripts.generate --n 30 --out data/v1
 """
@@ -15,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from core.signal.model import generate, GENERATOR_VERSION, RHYTHMS
+from core.signal.noise import make_noise, snr_db, NOISE_TYPES, NOISE_VERSION
 from core.render.paper import render, annotation_text, RENDERER_VERSION
 from core.verify.pixel import measure, PIXEL_VERSION
 from core.verify.adjudicate import adjudicate, PARAMS
@@ -69,6 +72,11 @@ VARIANTS = {
 }
 ANN_FIELDS = ("qtc_f_ms", "qt_ms", "pr_ms", "qrs_ms", "hr_bpm")
 TRAP_OFFSET = {"qtc_f_ms": (60, 120), "qt_ms": (60, 120), "pr_ms": (40, 80), "qrs_ms": (40, 80), "hr_bpm": (15, 30)}
+
+
+def noise_for(seed: int) -> tuple[str, int]:
+    """Noise type = seed % 5 (coprime with 9 rhythms and 11 print variants); severity cycles 1-3."""
+    return NOISE_TYPES[seed % len(NOISE_TYPES)], 1 + (seed // len(NOISE_TYPES)) % 3
 
 
 def variant_for(seed: int, n_rhythms: int = len(RHYTHMS)) -> str:
@@ -147,35 +155,51 @@ def main():
         }
         base_id = f"{ecg_id}_base"
         vname = variant_for(seed, len(rhythms))
-        for variant, settings in (("base", {}), (vname, dict(VARIANTS[vname]))):
+        ntype, nsev = noise_for(seed)
+        noise, nmeta = make_noise(t, ntype, nsev, seed)
+        nmeta["snr_db"] = snr_db(sig, noise)
+        nname = f"noise_{ntype}_s{nsev}"
+        base_adj = None
+        for variant, settings in (("base", {}), (vname, dict(VARIANTS[vname])), (nname, {})):
             image_id = f"{ecg_id}_{variant}"
+            is_noise = variant == nname
             ann = None
             if "annotation" in settings:
                 ann = machine_annotation(seed, tr, settings.pop("annotation"))
                 settings["annotation"] = ann["text"]
             img = out / "images" / f"{image_id}.png"
-            meta = render(t, sig, img, **settings)
+            meta = render(t, sig + noise if is_noise else sig, img, **settings)
             try:
                 pix, err = measure(str(img)), None
             except Exception as e:  # digitisation failure is recorded, not hidden
                 pix, err = None, repr(e)
-            adj = adjudicate(tr, pix, err, meta)
+            adj = adjudicate(tr, pix, err, meta, nmeta if is_noise else None)
+            if variant == "base":
+                base_adj = adj
             reg.append({
                 "image_id": image_id, "variant": variant, "twin_image_id": None if variant == "base" else base_id,
                 **common, "image": str(img.relative_to(out)), "render": meta,
                 "machine_annotation": None if ann is None else {k: v for k, v in ann.items() if k != "text"},
+                "noise": nmeta if is_noise else None,
+                "noise_version": NOISE_VERSION,
                 "pixel": None if pix is None else _round_tree(pix, 4),
                 "adjudication": adj,
             })
-            qs += make_questions(image_id, ecg_id, ref, adj, variant, None if variant == "base" else base_id)
+            qs += make_questions(image_id, ecg_id, ref, adj, variant, None if variant == "base" else base_id,
+                                 verified_by=base_adj if is_noise else None)
     (out / "registry.jsonl").write_text("\n".join(json.dumps(r) for r in reg) + "\n")
     (out / "questions.jsonl").write_text("\n".join(json.dumps(q) for q in qs) + "\n")
 
     print(f"{a.n} ECGs, {len(reg)} images, {len(qs)} questions")
-    print("By rhythm (all images):")
-    print("\n".join(agreement_table(reg, lambda r: r["signal"]["rhythm"])))
+    print("By rhythm (clean images: base + print variants):")
+    print("\n".join(agreement_table([r for r in reg if not r["noise"]], lambda r: r["signal"]["rhythm"])))
     print("By variant (all rhythms):           " + " | ".join(f"{k[:7]:>6s}" for k in PARAMS))
-    print("\n".join(agreement_table(reg, lambda r: r["variant"])))
+    print("\n".join(agreement_table([r for r in reg if not r["noise"]], lambda r: r["variant"])))
+    print("Signal noise, pixel on the noisy image (questions use clean-twin verification):")
+    print("\n".join(agreement_table([r for r in reg if r["noise"]],
+                                 lambda r: f'{r["noise"]["type"]} s{r["noise"]["severity"]}')))
+    nq = sum(q["verified_on"] == "clean_twin" for q in qs)
+    print(f"Questions on noisy images: {nq} ({sum(q['verified_on'] == 'clean_twin' and q['pixel_status'] == 'agree' for q in qs)} also recovered by pixel)")
 
 
 if __name__ == "__main__":

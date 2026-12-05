@@ -20,7 +20,8 @@ from PIL import Image
 from core.render.paper import LAYOUTS, n_rows, LABEL_ZONE_MM, PULSE_MS, PULSE_GAP_MM, RHYTHM_LEAD, DURATION_S
 from core.signal.model import LEADS, BOUNDARY_FRAC, MIN_AMP, VISIBLE
 
-PIXEL_VERSION = "v3"  # v3: any grid colour/DPI, pulse-based layout + calibration, trace tracking
+PIXEL_VERSION = "v4"  # v4: noise conditioning (mains notch, adaptive low-pass, isoelectric baseline)
+# v3: any grid colour/DPI, pulse-based layout + calibration, trace tracking
 # v2: hump-based P/T windows, PVC exclusion, peak-based beats
 
 SUSTAIN_S = 0.006
@@ -220,6 +221,150 @@ def extract_trace(dark, ppm, cal, row, t0, t1, lum=None):
     return tu, np.interp(tu, t, v)
 
 
+# ---------- 4b. signal conditioning (noise, Step 2d) ----------
+MAINS_HZ = (50.0, 60.0)
+MAINS_MIN_MV, MAINS_RATIO = 0.004, 5.0
+HF_NOISE_MV = 0.001      # column-rate HF estimate above this -> 40 Hz low-pass (clean ~0.0002)
+LOWPASS_HZ = 40.0
+ISO_WIN_S = 0.040        # length of an isoelectric window
+WANDER_MV = 0.05         # isoelectric points spread more than this -> wander removal
+WANDER_HP_HZ = 0.5
+QRS_GUARD_S = 0.035      # isoelectric windows end this long before the next R (keeps the PR segment)
+
+
+def mains_hz(v):
+    """Mains frequency if a narrow spectral peak at 50 or 60 Hz stands out, else None.
+    (A notch on a clean trace rings after every QRS, so it is applied only when needed.)"""
+    if v.size < 512:
+        return None
+    x = (v - v.mean()) * np.hanning(v.size)
+    spec = np.abs(np.fft.rfft(x)) * 2 / np.hanning(v.size).sum()
+    f = np.fft.rfftfreq(v.size, 1 / FS)
+    best = None
+    for f0 in MAINS_HZ:
+        pk = spec[np.abs(f - f0) <= 0.5].max()
+        ref = np.median(spec[(np.abs(f - f0) > 2) & (np.abs(f - f0) <= 8)])
+        if pk > MAINS_MIN_MV and pk > MAINS_RATIO * ref and (best is None or pk > best[1]):
+            best = (f0, pk)
+    return None if best is None else best[0]
+
+
+def _notch(v, f0=None):
+    from scipy.signal import iirnotch, filtfilt
+    f0 = mains_hz(v) if f0 is None else f0
+    if f0 is None:
+        return v
+    b, a = iirnotch(f0, 30.0, FS)
+    return filtfilt(b, a, v) if v.size > 3 * max(len(a), len(b)) else v
+
+
+def hf_noise(v, step=1):
+    """Robust high-frequency noise estimate: MAD of the 2nd difference, scaled. Computed at
+    the image's column spacing (`step` samples at 1 kHz), where the noise still lives."""
+    d2 = np.diff(v[::max(int(step), 1)], 2)
+    return float(1.4826 * np.median(np.abs(d2 - np.median(d2))) / np.sqrt(6))
+
+
+def _lowpass(v):
+    from scipy.signal import butter, sosfiltfilt
+    sos = butter(2, LOWPASS_HZ, fs=FS, output="sos")
+    return sosfiltfilt(sos, v) if v.size > 30 else v
+
+
+def _flattest(t, v, a, b):
+    """(centre time, mean) of the lowest-variance ISO_WIN_S window in [a, b]. Plain variance,
+    not residual of a line fit: a straight T-wave flank must not count as flat."""
+    i0, i1 = np.searchsorted(t, a), np.searchsorted(t, b)
+    n = int(ISO_WIN_S * FS)
+    if i1 - i0 < n + 2:
+        return None
+    c1 = np.cumsum(np.r_[0.0, v[i0:i1]])
+    c2 = np.cumsum(np.r_[0.0, v[i0:i1] ** 2])
+    m = (c1[n:] - c1[:-n]) / n
+    var = (c2[n:] - c2[:-n]) / n - m ** 2
+    j = int(np.argmin(var))
+    return float(t[i0 + j + n // 2]), float(m[j])
+
+
+def isoelectric_points(t, v, anchors):
+    """(time, level) of the flattest window of every R-R interval (TP or PR segment; from
+    60% of the RR to QRS_GUARD_S before the next R). Uses every beat, including ones just
+    outside this trace, so a window never sits on a neighbouring beat's T wave. Levels are
+    median-of-3 smoothed so a window that landed on a wave does not count as drift."""
+    a = np.sort(np.asarray(anchors, float))
+    if a.size < 2:
+        return []
+    rr = float(np.median(np.diff(a)))
+    bounds = [(a[k] + 0.6 * (a[k + 1] - a[k]), a[k + 1] - QRS_GUARD_S) for k in range(a.size - 1)]
+    bounds.append((a[-1] + 0.6 * rr, a[-1] + rr - QRS_GUARD_S))
+    pts = []
+    for lo, hi in bounds:
+        lo, hi = max(lo, t[0]), min(hi, t[-1])
+        if hi - lo > ISO_WIN_S:
+            p = _flattest(t, v, lo, hi)
+            if p is not None:
+                pts.append(p)
+    pts.sort()
+    if len(pts) >= 3:
+        y = [p[1] for p in pts]
+        sm = [y[0]] + [float(np.median(y[i - 1:i + 2])) for i in range(1, len(y) - 1)] + [y[-1]]
+        pts = [(p[0], z) for p, z in zip(pts, sm)]
+    return pts
+
+
+def has_wander(t, v, anchors) -> bool:
+    """Decided once, on the 10 s rhythm strip: do the isoelectric levels drift?"""
+    pts = isoelectric_points(t, v, anchors)
+    return len(pts) >= 3 and float(np.ptp([p[1] for p in pts])) > WANDER_MV
+
+
+def isoelectric_baseline(t, v, anchors):
+    """Shape-preserving spline through the isoelectric points (removes wander and drift
+    without touching the waves)."""
+    from scipy.interpolate import PchipInterpolator
+    pts = isoelectric_points(t, v, anchors)
+    if not pts:
+        return np.zeros_like(v)
+    if len(pts) == 1:
+        return np.full_like(v, pts[0][1])
+    x, y = np.array(pts).T
+    keep = np.r_[True, np.diff(x) > 1e-3]
+    x, y = x[keep], y[keep]
+    if x.size == 1:
+        return np.full_like(v, y[0])
+    base = PchipInterpolator(x, y, extrapolate=False)(t)
+    base[t < x[0]] = y[0]
+    base[t > x[-1]] = y[-1]
+    return base
+
+
+def condition(t, v, anchors, wander: bool, step: int = 1):
+    """Mains notch; 40 Hz low-pass if high-frequency noise is present; isoelectric spline
+    baseline if the strip showed wander (otherwise the trace-mode baseline is kept)."""
+    v = _notch(v)
+    noisy = hf_noise(v, step) > HF_NOISE_MV
+    if noisy:
+        v = _lowpass(v)
+    if wander:
+        # Zero-phase 0.5 Hz high-pass (AHA-style), then re-level on the isoelectric points.
+        # Beat-knot splines leave larger errors at slow rates (knots 1-1.5 s apart).
+        from scipy.signal import butter, sosfiltfilt
+        if v.size > 50:
+            v = sosfiltfilt(butter(2, WANDER_HP_HZ, btype="high", fs=FS, output="sos"), v)
+        pts = isoelectric_points(t, v, anchors)
+        if pts:
+            v = v - float(np.median([p[1] for p in pts]))
+    return v, noisy
+
+
+def detection_signal(v):
+    """Narrow deflections only (QRS): subtract a 250 ms running median (removes P, T,
+    baseline wander and slow electrode-motion bumps)."""
+    from scipy.ndimage import median_filter
+    v = _notch(v)
+    return v - median_filter(v, size=int(0.25 * FS), mode="nearest")
+
+
 # ---------- 5. delineation ----------
 def _scan(v, i, step, thr, lo, hi, sustain_s=SUSTAIN_S):
     """Move from i in direction step until |v| stays below thr for sustain_s."""
@@ -409,17 +554,27 @@ def measure(path: str) -> dict:
 
     lum = rgb.astype(float).mean(-1)
     rt, rv = extract_trace(dark, ppm, cal, cal["n_rows"] - 1, 0.0, DURATION_S, lum)
-    anchors = detect_anchors(rt, rv)
+    anchors = detect_anchors(rt, detection_signal(rv))
+    wander = has_wander(rt, _notch(rv), anchors)
+    step = max(1, int(round(FS / (ppm * cal["speed"]))))   # 1 kHz samples per image column
+    rv, strip_noisy = condition(rt, rv, anchors, wander, step)
     is_pvc = classify_beats(rt, rv, anchors)
     vis = anchors[(anchors >= VISIBLE[0]) & (anchors <= VISIBLE[1])]
     rr = float(np.mean(np.diff(vis)))
 
     per_lead = {}
+    n_lowpassed = int(strip_noisy)
     for c, col in enumerate(L["cols"]):
         t0, t1 = c * L["panel_s"], (c + 1) * L["panel_s"]
         for r, lead in enumerate(col):
             tr = extract_trace(dark, ppm, cal, r, t0, t1, lum)
-            beats = delineate_lead(*tr, anchors, is_pvc) if tr is not None else []
+            if tr is not None:
+                tv, vv = tr
+                vv, noisy = condition(tv, vv, anchors, wander, step)
+                n_lowpassed += noisy
+                beats = delineate_lead(tv, vv, anchors, is_pvc)
+            else:
+                beats = []
             per_lead[lead] = _median_beats(beats)
 
     def collect(g, key):
@@ -441,6 +596,8 @@ def measure(path: str) -> dict:
         "n_qrs_strip": int(vis.size),
         "n_pvc_strip": int(sum(p for a, p in zip(anchors, is_pvc) if VISIBLE[0] <= a <= VISIBLE[1])),
         "leads_used": {g: len(collect(g, k)) for g, k in (("P", "on"), ("QRS", "on"), ("T", "off"))},
+        "traces_lowpassed": n_lowpassed,
+        "baseline_wander": bool(wander),
     }
 
 

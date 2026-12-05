@@ -29,7 +29,7 @@ def check_calibration(pixel: dict | None, render_meta: dict | None) -> dict:
 
 
 def adjudicate(math: dict, pixel: dict | None, pixel_error: str | None = None,
-               render_meta: dict | None = None) -> dict:
+               render_meta: dict | None = None, noise_meta: dict | None = None) -> dict:
     out = {}
     cal = check_calibration(pixel, render_meta)
     overlap = (render_meta or {}).get("overlap_leads") or []
@@ -51,7 +51,10 @@ def adjudicate(math: dict, pixel: dict | None, pixel_error: str | None = None,
         if abs(diff) <= tol:
             out[k] = {"status": "agree", "diff": round(diff, 2), "tol": tol}
         else:
-            if overlap:
+            if noise_meta and noise_meta.get("severity", 0) > 0:
+                cause = "ambiguous_boundary"
+                detail = f"signal noise: {noise_meta['type']} s{noise_meta['severity']}"
+            elif overlap:
                 cause, detail = "rendering", f"lead overlap: {', '.join(overlap)}"
             elif k in ("qt_ms", "qtc_f_ms"):
                 cause, detail = "ambiguous_boundary", None

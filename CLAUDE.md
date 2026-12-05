@@ -66,7 +66,28 @@ If this file and the doc disagree, **this file wins** (it reflects what was actu
   >= 88.9% per parameter (lowest: dpi150 QTcF 88.9%, AF QT 90.9%); overall 98.7-99.7%.
   13 disagreements: 7 ambiguous_boundary, 4 digitisation, 2 rendering. `data/v1`: 30 ECGs,
   60 images, 288 questions, 100% agreement.
-- 208 tests pass (`pytest -q`).
+- Step 2d DONE: signal noise (`core/signal/noise.py`, NOISE_VERSION v1), generated per
+  electrode (RA, LA, LL, V1-V6) and mapped to leads, so Einthoven/Goldberger hold on noisy
+  signals. Types wander, hum (50/60 Hz), emg, motion (always a limb electrode), mixed;
+  severity 1-3; own seed [seed, 41]; SNR per lead + median/min logged. Each ECG now gives 3
+  images: base, print variant, noise variant (`noise_for`: type = seed % 5, severity cycles).
+  Noise variants are verified on the clean twin (same truth; `verified_on: clean_twin`) and
+  keep their own pixel result as `pixel_status` (a measurability indicator, not a gate;
+  disagreements get cause ambiguous_boundary, detail "signal noise"). Pixel v4 conditions
+  every trace: beats found on a 250 ms running-median high-pass; mains notch only when a
+  50/60 Hz spectral peak stands out (a notch on clean traces rings after each QRS); 40 Hz
+  low-pass only when column-rate HF noise > 0.001 mV; wander decided once on the strip
+  (median-of-3 isoelectric levels spread > 0.05 mV) -> zero-phase 0.5 Hz high-pass +
+  re-level. Clean images are unchanged vs 2c (no filter fires on them).
+  198 ECGs / 594 images: clean images identical to 2c (every rhythm and print variant
+  >= 88.9%, calibration 594/594). Noisy images, pixel recovery (HR / PR / QRS / QT / QTcF):
+  HR 100% at every type and severity; EMG s1-s2 92-100%; hum s1 PR 40% (P onset +-10 ms),
+  rest 100%; wander/motion/mixed fall to 0-20% at s3; overall 47-56% for intervals.
+  2,820 questions, 941 on noisy images (588 also recovered by pixel). Median SNR by
+  severity: wander 24/14/8 dB, mixed 26/18/12, motion 35/25/17, hum 41/33/27, emg 45/35/30.
+  pixel_status on noisy images UNDERESTIMATES human measurability (e.g. mild wander):
+  measurability/abstention labels for noisy items must come from the human audit (Step 4).
+- 237 tests pass (`pytest -q`).
 - Eval runner written but **not yet run against a real API** (needs ANTHROPIC_API_KEY).
 
 ## Commands
@@ -174,11 +195,11 @@ python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --
 
 ## Roadmap
 
-**Step 2 — widen generation (in progress: 2a, 2b, 2c done; next 2d signal noise)**
+**Step 2 — widen generation (in progress: 2a-2d done; next 2e image degradation)**
 - Rhythms (done): sinus brady/tachy (40-160 bpm), sinus arrhythmia, AF (irregular RR, no P,
   fibrillatory baseline), PVCs (wide, no P; excluded from QTc), 1st-degree AVB (PR > 200),
   Mobitz I (lengthening PR, dropped QRS), BBB (QRS >= 120). Sample abnormal bands evenly.
-- Signal noise: baseline wander, 50 Hz hum, EMG, electrode motion; own seed; SNR logged.
+- Signal noise (done): baseline wander, 50 Hz hum, EMG, electrode motion; own seed; SNR logged.
 - Renderer knobs (done; DPI 150-300): 50 mm/s, 5/20 mm/mV, grid colours, DPI 100-300, 6x2 layout, printed
   machine annotation (correct or deliberately wrong = trap) with clean twins.
 - Degradation (image only, Augraphy + OpenCV): warp, rotation <= 8 deg, curl, shadow, blur,
