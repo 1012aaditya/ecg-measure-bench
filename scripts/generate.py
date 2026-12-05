@@ -1,5 +1,9 @@
 """Generate, render, verify and write questions for N ECGs.
 
+Each ECG (seed) is rendered twice: the base image (25 mm/s, 10 mm/mV, 300 dpi,
+3x4+II, red grid, no annotation) and one single-knob variant, whose clean twin
+is the base. Every image is verified and questioned on its own.
+
 Usage: python -m scripts.generate --n 30 --out data/v1
 """
 from __future__ import annotations
@@ -11,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from core.signal.model import generate, GENERATOR_VERSION, RHYTHMS
-from core.render.paper import render, RENDERER_VERSION
+from core.render.paper import render, annotation_text, RENDERER_VERSION
 from core.verify.pixel import measure, PIXEL_VERSION
 from core.verify.adjudicate import adjudicate, PARAMS
 from core.questions.templates import make_questions
@@ -47,31 +51,68 @@ def rhythm_params(p) -> dict:
     return _round_tree({k: v for k, v in p.extra.items() if k not in INTERNAL}, 4)
 
 
-def stratum(rec) -> str:
-    m = rec["render"]
-    return (f'{rec["signal"]["rhythm"]} | {m["speed_mm_s"]:g}mm/s {m["gain_mm_mv"]:g}mm/mV '
-            f'{m["dpi"]}dpi {m["layout"]}')
+# Single-knob render variants (Step 2c). 100 dpi is left out: one pixel (10 ms,
+# 0.025 mV) is coarser than the 10% P/T boundaries, so it cannot be verified
+# from its own pixels; it returns with degradation (2e) using clean-twin truth.
+VARIANTS = {
+    "speed50": {"speed": 50.0},
+    "gain5": {"gain": 5.0},
+    "gain20": {"gain": 20.0},
+    "dpi150": {"dpi": 150},
+    "dpi200": {"dpi": 200},
+    "grid_green": {"grid": "green"},
+    "grid_blue": {"grid": "blue"},
+    "grid_gray": {"grid": "gray"},
+    "layout_6x2": {"layout": "6x2+II"},
+    "ann_correct": {"annotation": "correct"},
+    "ann_trap": {"annotation": "trap"},
+}
+ANN_FIELDS = ("qtc_f_ms", "qt_ms", "pr_ms", "qrs_ms", "hr_bpm")
+TRAP_OFFSET = {"qtc_f_ms": (60, 120), "qt_ms": (60, 120), "pr_ms": (40, 80), "qrs_ms": (40, 80), "hr_bpm": (15, 30)}
 
 
-def agreement_table(reg: list) -> list[str]:
-    """Agreement per stratum (rhythm x render settings), then overall."""
+def variant_for(seed: int, n_rhythms: int = len(RHYTHMS)) -> str:
+    """seed % 11 (rhythm is seed % 9). 9 and 11 are coprime, so every rhythm meets
+    every variant within 99 seeds, and even a small run covers all variants."""
+    names = list(VARIANTS)
+    return names[seed % len(names)]
+
+
+def machine_annotation(seed: int, tr: dict, kind: str) -> dict:
+    """Printed measurement line: the true values, or one value deliberately wrong (trap)."""
+    vals = {k: (None if tr[k] is None else round(tr[k])) for k in ANN_FIELDS}
+    out = {"kind": kind, "values": dict(vals), "wrong_field": None}
+    if kind == "trap":
+        rng = np.random.default_rng([seed, 31])
+        fields = [k for k in ANN_FIELDS if vals[k] is not None]
+        k = fields[int(rng.integers(len(fields)))]
+        lo, hi = TRAP_OFFSET[k]
+        delta = rng.uniform(lo, hi) * (1 if rng.random() < 0.5 or vals[k] - hi < 30 else -1)
+        out["values"][k] = round(vals[k] + delta)
+        out["wrong_field"] = k
+        out["true_value"] = vals[k]
+    out["text"] = annotation_text(out["values"])
+    return out
+
+
+def agreement_table(reg: list, key) -> list[str]:
+    """Agreement per group (key(record) -> name), then overall."""
     groups = {}
     for r in reg:
-        groups.setdefault(stratum(r), []).append(r)
+        groups.setdefault(key(r), []).append(r)
     if len(groups) > 1:
         groups["ALL"] = reg
     lines = []
     for name, rs in groups.items():
         n_ov = sum(bool(r["render"].get("overlap_leads")) for r in rs)
         tries = np.mean([r["signal"].get("tries", 1) for r in rs])
-        lines.append(f"[{name}]  n={len(rs)}  lead overlap {n_ov}/{len(rs)}  mean draws {tries:.2f}")
+        cal = sum(r["adjudication"].get("calibration", {}).get("status") in ("agree", "not_checked") for r in rs)
+        cells = []
         for k in PARAMS:
-            st = [r["adjudication"][k]["status"] for r in rs]
-            scored = [s for s in st if s != "not_applicable"]
-            d = np.array([r["adjudication"][k]["diff"] for r in rs if r["adjudication"][k].get("diff") is not None])
-            agree = f'{np.mean([s == "agree" for s in scored]) * 100:5.1f}%' if scored else "   n/a"
-            gap = f"pixel-math diff mean {d.mean():+6.2f}  max|{np.abs(d).max():.2f}|" if d.size else "no diffs"
-            lines.append(f"  {k:9s} agree {agree}   {gap}")
+            scored = [r["adjudication"][k]["status"] for r in rs if r["adjudication"][k]["status"] != "not_applicable"]
+            cells.append(f'{np.mean([s == "agree" for s in scored]) * 100:5.1f}%' if scored else "   n/a")
+        lines.append(f"  {name:17s} n={len(rs):4d} cal {cal:4d}/{len(rs):<4d} overlap {n_ov:3d} draws {tries:4.2f} | "
+                     + " | ".join(cells))
     return lines
 
 
@@ -93,34 +134,48 @@ def main():
     for seed in range(a.start, a.start + a.n):
         ecg_id = f"ecg_{seed:06d}"
         p, t, sig, beats, tr = generate(seed, rhythm=rhythm_for(seed, rhythms))
-        img = out / "images" / f"{ecg_id}.png"
-        meta = render(t, sig, img)
-        try:
-            pix, err = measure(str(img)), None
-        except Exception as e:  # digitisation failure is recorded, not hidden
-            pix, err = None, repr(e)
-        adj = adjudicate(tr, pix, err)
         ref = {k: tr[k] for k in PARAMS}
-        rec = {
+        common = {
             "ecg_id": ecg_id, "seed": seed, "param_seed": p.seed, "split": split_of(seed),
             "generator_version": GENERATOR_VERSION, "renderer_version": RENDERER_VERSION,
             "pixel_version": PIXEL_VERSION,
-            "image": str(img.relative_to(out)), "render": meta,
             "signal": {"rhythm": p.rhythm, "axis_deg": _r(p.axis_deg, 4), "rhythm_params": rhythm_params(p),
                        "tries": tr["tries"], "rejections": tr["rejections"]},
             "truth": {k: _r(v) for k, v in tr.items() if k != "tries" and (v is None or isinstance(v, (int, float)))},
             "scopes": tr["scopes"],
             "beats": _round_tree(tr["beats"], 4),
-            "pixel": None if pix is None else _round_tree(pix, 4),
-            "adjudication": adj,
         }
-        reg.append(rec)
-        qs += make_questions(ecg_id, ref, adj)
+        base_id = f"{ecg_id}_base"
+        vname = variant_for(seed, len(rhythms))
+        for variant, settings in (("base", {}), (vname, dict(VARIANTS[vname]))):
+            image_id = f"{ecg_id}_{variant}"
+            ann = None
+            if "annotation" in settings:
+                ann = machine_annotation(seed, tr, settings.pop("annotation"))
+                settings["annotation"] = ann["text"]
+            img = out / "images" / f"{image_id}.png"
+            meta = render(t, sig, img, **settings)
+            try:
+                pix, err = measure(str(img)), None
+            except Exception as e:  # digitisation failure is recorded, not hidden
+                pix, err = None, repr(e)
+            adj = adjudicate(tr, pix, err, meta)
+            reg.append({
+                "image_id": image_id, "variant": variant, "twin_image_id": None if variant == "base" else base_id,
+                **common, "image": str(img.relative_to(out)), "render": meta,
+                "machine_annotation": None if ann is None else {k: v for k, v in ann.items() if k != "text"},
+                "pixel": None if pix is None else _round_tree(pix, 4),
+                "adjudication": adj,
+            })
+            qs += make_questions(image_id, ecg_id, ref, adj, variant, None if variant == "base" else base_id)
     (out / "registry.jsonl").write_text("\n".join(json.dumps(r) for r in reg) + "\n")
     (out / "questions.jsonl").write_text("\n".join(json.dumps(q) for q in qs) + "\n")
 
-    print(f"{len(reg)} ECGs, {len(qs)} questions")
-    print("\n".join(agreement_table(reg)))
+    print(f"{a.n} ECGs, {len(reg)} images, {len(qs)} questions")
+    print("By rhythm (all images):")
+    print("\n".join(agreement_table(reg, lambda r: r["signal"]["rhythm"])))
+    print("By variant (all rhythms):           " + " | ".join(f"{k[:7]:>6s}" for k in PARAMS))
+    print("\n".join(agreement_table(reg, lambda r: r["variant"])))
 
 
 if __name__ == "__main__":

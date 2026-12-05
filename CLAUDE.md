@@ -46,9 +46,27 @@ If this file and the doc disagree, **this file wins** (it reflects what was actu
   Agreement, 180 ECGs (20/rhythm): 100% everywhere except AF QT/QTc 90% (f-waves vs 10% T-end
   threshold -> ambiguous_boundary). `data/v1` regenerated with v3/v2/v2 (30 mixed, 144 qs).
   Deviations from roadmap: tachy capped at 125 bpm (above it T fuses with next P);
-  coarse AF deferred (makes QT ambiguous). Open: HR definition for irregular rhythms is
-  60/mean RR, clinicians often use QRS count x 6.
-- 189 tests pass (`pytest -q`).
+  coarse AF deferred (makes QT ambiguous). HR = 60 / mean RR (decided; stated in the question).
+- Step 2c DONE: renderer v3 knobs (speed 25/50, gain 5/10/20, dpi 150/200/300, grid
+  red/green/blue/gray, layout 3x4+II / 6x2+II, printed machine annotation correct or trap).
+  Base settings draw the same image as before. Each ECG = base image + one single-knob
+  variant (`variant_for`: seed % 11; with rhythm = seed % 9 every pair appears in 99 seeds);
+  the base is the variant's clean twin. Registry and questions are per image (`image_id`,
+  `variant`, `twin_image_id`); trap annotations record `wrong_field` and true value.
+  Pixel v3 reads everything from the image: grid scale from a fit of major-line positions
+  (any colour, sub-0.01% at 150-300 dpi), layout = number of calibration pulses, gain/speed
+  from pulse height/width snapped to standard values, row baselines from pulse bottoms,
+  trace tracked per column (nearest ink run, ignores overlapping leads) with a darkness-
+  weighted sub-pixel centre. Generator: QRS boundaries must be observable in the composite
+  beat (signal below the QRS threshold for 25 ms after offset / 18 ms before onset).
+  Adjudication checks the calibration read and sets cause = rendering when leads overlap.
+  100 dpi dropped: 1 px = 10 ms / 0.025 mV is coarser than the P/T boundaries (47-64%
+  agreement); it returns in 2e with clean-twin truth. Prompt v2 is layout-neutral.
+  Agreement, 198 ECGs / 396 images: calibration read 396/396; every rhythm and every variant
+  >= 88.9% per parameter (lowest: dpi150 QTcF 88.9%, AF QT 90.9%); overall 98.7-99.7%.
+  13 disagreements: 7 ambiguous_boundary, 4 digitisation, 2 rendering. `data/v1`: 30 ECGs,
+  60 images, 288 questions, 100% agreement.
+- 208 tests pass (`pytest -q`).
 - Eval runner written but **not yet run against a real API** (needs ANTHROPIC_API_KEY).
 
 ## Commands
@@ -84,14 +102,14 @@ python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --
 | Path | Role |
 | --- | --- |
 | `core/signal/model.py` | Generator, lead matrix, `Beat` list, per-beat + global truth, plausibility checks |
-| `core/render/paper.py` | Renderer + `LAYOUT` template (the only thing pixel code may import from rendering) |
+| `core/render/paper.py` | Renderer, knobs, annotations + `LAYOUTS` templates and pulse/label conventions (the only things pixel code may import from rendering) |
 | `core/verify/pixel.py` | Pixel truth: grid -> calibration -> trace -> signal -> delineation -> measures |
 | `core/verify/adjudicate.py` | Per-parameter gate using `configs/tolerances.yaml` |
 | `core/questions/templates.py` | Question templates (only adjudicated-agree params become questions) |
 | `core/eval/runner.py` | LiteLLM call, single primary prompt, disk cache |
 | `core/eval/normalize.py` | Raw reply -> value (units, ranges, abstain, refuse, unparseable) |
 | `core/eval/score.py` | Tolerance scoring, seed-clustered bootstrap CI |
-| `scripts/generate.py` | Generate + render + verify + questions -> `registry.jsonl`, `questions.jsonl` |
+| `scripts/generate.py` | Generate + render base and variant + verify + questions -> `registry.jsonl`, `questions.jsonl` (one row per image) |
 | `scripts/evaluate.py` | Run models, write `runs/EXP-*/manifest.json`, `responses.jsonl`, `report.md` |
 
 ## Non-negotiable decisions
@@ -151,17 +169,17 @@ python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --
 - After changing the generator, renderer or pixel pipeline, re-run
   `python -m scripts.generate --n 30` and report the agreement table. Agreement must stay
   >= 80% per parameter on clean images; investigate drops before moving on.
-- Pixel code may use `LAYOUT` (format template) but must measure px/mm, gain and paper speed
-  from the image. Never read renderer settings or truth inside `core/verify/pixel.py`.
+- Pixel code may use `LAYOUTS` (format templates) and the pulse/label conventions, but must
+  measure px/mm, gain, paper speed, layout and row positions from the image. Never read renderer settings or truth inside `core/verify/pixel.py`.
 
 ## Roadmap
 
-**Step 2 — widen generation (in progress: 2a, 2b done; next 2c renderer knobs)**
+**Step 2 — widen generation (in progress: 2a, 2b, 2c done; next 2d signal noise)**
 - Rhythms (done): sinus brady/tachy (40-160 bpm), sinus arrhythmia, AF (irregular RR, no P,
   fibrillatory baseline), PVCs (wide, no P; excluded from QTc), 1st-degree AVB (PR > 200),
   Mobitz I (lengthening PR, dropped QRS), BBB (QRS >= 120). Sample abnormal bands evenly.
 - Signal noise: baseline wander, 50 Hz hum, EMG, electrode motion; own seed; SNR logged.
-- Renderer knobs: 50 mm/s, 5/20 mm/mV, grid colours, DPI 100-300, 6x2 layout, printed
+- Renderer knobs (done; DPI 150-300): 50 mm/s, 5/20 mm/mV, grid colours, DPI 100-300, 6x2 layout, printed
   machine annotation (correct or deliberately wrong = trap) with clean twins.
 - Degradation (image only, Augraphy + OpenCV): warp, rotation <= 8 deg, curl, shadow, blur,
   JPEG, grid fade, crop; severity 0-3; store transform matrix; pixel pipeline undoes it.

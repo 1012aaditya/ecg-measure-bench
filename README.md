@@ -3,15 +3,15 @@
 Synthetic 12-lead ECG images with verified interval measurements, for testing whether
 frontier vision models can *measure* an ECG. Innodata Frontier AI Hackathon 2026, Track 2.
 
-Status: **Step 2b** — 9 rhythm families (sinus brady/tachy/arrhythmia, AF, PVCs, 1st-degree AVB,
-Mobitz I, BBB), clean images, 5 global measurements (HR, PR, QRS, QT, QTcF), Claude models via LiteLLM.
+Status: **Step 2c** — 9 rhythm families, clean images with print variants (speed, gain, DPI,
+grid colour, 6x2 layout, machine-annotation traps), 5 global measurements, Claude models via LiteLLM.
 
 ## Setup
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pytest -q                                              # 189 tests: lead coherence, Fridericia, per-beat model, 9 rhythms, pixel per rhythm, normaliser
+pytest -q                                              # 208 tests: lead coherence, Fridericia, per-beat model, 9 rhythms, print knobs, normaliser
 ```
 
 ## Generate and verify
@@ -20,11 +20,13 @@ pytest -q                                              # 189 tests: lead coheren
 python -m scripts.generate --n 30 --out data/v1      # all 9 rhythms; --rhythms normal_sinus for Step 1 style
 ```
 
-For each ECG this samples parameters, synthesises 12 coherent leads, renders the paper,
-re-measures the image with the pixel pipeline, and adjudicates math vs pixel truth per
+For each ECG this samples parameters, synthesises 12 coherent leads, renders the paper
+twice (base settings, plus one variant: 50 mm/s, 5 or 20 mm/mV, 150/200 dpi, green/blue/gray
+grid, 6x2 layout, or a printed machine measurement line that is correct or a trap),
+re-measures every image with the pixel pipeline, and adjudicates math vs pixel truth per
 parameter. Only agreed measurements become questions.
-Outputs: `data/v1/images/`, `registry.jsonl` (every sample, its truth, pixel values,
-adjudication, split), `questions.jsonl`.
+Outputs: `data/v1/images/`, `registry.jsonl` (one row per image: truth, settings, pixel
+values, adjudication, split, clean twin), `questions.jsonl`.
 
 ## Evaluate (uses your API key)
 
@@ -46,7 +48,7 @@ normalised value, score) and `report.md` (per-measurement accuracy with seed-clu
 
 ```
 core/signal/model.py     ECGSYN-style events + 3D dipole projection, truth, plausibility
-core/render/paper.py     3x4 + lead II rhythm strip, grid, calibration pulse
+core/render/paper.py     3x4+II / 6x2+II layouts, speed, gain, dpi, grid colour, annotations
 core/verify/pixel.py     grid -> calibration -> trace -> signal -> delineation -> measures
 core/verify/adjudicate.py  per-parameter gate (configs/tolerances.yaml)
 core/questions/          question templates

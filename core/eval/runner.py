@@ -7,8 +7,8 @@ import json
 import time
 from pathlib import Path
 
-PROMPT_VERSION = "v1"
-PRIMARY_PROMPT = """You are shown a standard 12-lead ECG printout (3x4 layout with a lead II rhythm strip).
+PROMPT_VERSION = "v2"  # v2: layout-neutral (3x4 and 6x2 printouts)
+PRIMARY_PROMPT = """You are shown a standard 12-lead ECG printout with a lead II rhythm strip.
 Read the paper speed and gain from the image itself.
 
 Task: {question}

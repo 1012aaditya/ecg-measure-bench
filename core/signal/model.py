@@ -530,6 +530,48 @@ def rhythm_label_ok(p: ECGParams, tr: dict) -> tuple[bool, str]:
     return (True, "ok") if checks[rh] else (False, f"{rh} criterion not met")
 
 
+# Composite signal must sit below the QRS threshold this long next to the QRS:
+# longer than the pixel delineator's 16 ms bridge, with margin.
+QUIET_OFF_S, QUIET_ON_S = 0.025, 0.018
+QUIET_MARGIN = 1.0  # no margin: >0.75-0.9 rejects half of all clean, measurable ECGs
+QUIET_SLACK_MS = 6
+
+
+def qrs_boundaries_observable(beats: list) -> tuple[bool, str]:
+    """In every lead, the whole beat (P + QRS + T, not the QRS alone) must fall below
+    10% of the QRS peak for QUIET_OFF_S / QUIET_ON_S right after the QRS offset and right before its
+    onset; otherwise the boundary cannot be seen on paper (T or P fused with QRS)."""
+    L = lead_matrix()
+    tt = np.arange(-0.6, 0.8, 0.001)
+    seen = set()
+    for b in beats:
+        if b.kind != "normal" or id(b.waves) in seen:
+            continue
+        seen.add(id(b.waves))
+        comp = np.zeros((12, tt.size))
+        qrs = np.zeros((12, tt.size))
+        for w in b.waves:
+            g = np.exp(-0.5 * ((tt - w.t) / w.sigma) ** 2)
+            comp += np.outer(L @ np.array(w.vec), g)
+            if w.group == "QRS":
+                qrs += np.outer(L @ np.array(w.vec), g)
+        for li in range(12):
+            pk = np.abs(qrs[li]).max()
+            if pk < MIN_AMP["QRS"]:
+                continue
+            idx = np.nonzero(np.abs(qrs[li]) >= BOUNDARY_FRAC * pk)[0]
+            on, off = idx[0], idx[-1]
+            thr = QUIET_MARGIN * BOUNDARY_FRAC * pk
+            n_off, n_on = int(round(QUIET_OFF_S / 0.001)), int(round(QUIET_ON_S / 0.001))
+            a = np.abs(comp[li])
+            # a quiet run must start within 5 ms of the true boundary
+            if not any(a[off + 1 + k: off + 1 + k + n_off].max() < thr for k in range(QUIET_SLACK_MS)):
+                return False, "QRS offset not observable (T fused with QRS)"
+            if not any(a[max(on - k - n_on, 0): on - k].max() < thr for k in range(QUIET_SLACK_MS)):
+                return False, "QRS onset not observable (P fused with QRS)"
+    return True, "ok"
+
+
 def plausible(p: ECGParams, tr: dict, beats, sig=None) -> tuple[bool, str]:
     bt = tr["_beat_truth"]
     qtc = tr["qtc_f_ms"]
@@ -555,6 +597,9 @@ def plausible(p: ECGParams, tr: dict, beats, sig=None) -> tuple[bool, str]:
     st = [pl[l]["T"]["on"] - pl[l]["QRS"]["off"] for l in LEADS if pl[l]["T"] and pl[l]["QRS"]]
     if st and min(st) < MIN_ST_S:
         return False, "no ST segment (T starts within 30 ms of QRS offset)"
+    ok, why = qrs_boundaries_observable(beats)
+    if not ok:
+        return ok, why
     # Beat detection on the rhythm strip (threshold 0.55 x typical R) needs every
     # QRS clearly above it and every T wave clearly below it.
     qii = [b["per_lead"]["II"]["QRS"]["peak_mv"] for b in bt if b["kind"] in VENTRICULAR_KINDS]

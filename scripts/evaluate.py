@@ -46,9 +46,9 @@ def main():
     a = ap.parse_args()
 
     data = Path(a.data)
-    reg = {r["ecg_id"]: r for r in map(json.loads, (data / "registry.jsonl").read_text().splitlines())}
+    reg = {r["image_id"]: r for r in map(json.loads, (data / "registry.jsonl").read_text().splitlines())}
     qs = [q for q in map(json.loads, (data / "questions.jsonl").read_text().splitlines())
-          if reg[q["ecg_id"]]["split"] == a.split]
+          if reg[q["image_id"]]["split"] == a.split]
     if a.limit:
         qs = qs[: a.limit]
 
@@ -72,7 +72,7 @@ def main():
     cache = data / "cache"
     for model in models:
         def job(q):
-            img = str(data / reg[q["ecg_id"]]["image"])
+            img = str(data / reg[q["image_id"]]["image"])
             for attempt in range(3):
                 try:
                     return q, img, call_model(model, img, q, cache)
@@ -86,7 +86,8 @@ def main():
                 spent += resp.get("cost_usd") or 0
                 norm = normalize(resp.get("raw"), q["unit"])
                 sc = score_item(q["param"], q["answer"], norm)
-                rows.append({"model": model, "qid": q["qid"], "ecg_id": q["ecg_id"], "seed": reg[q["ecg_id"]]["seed"],
+                rows.append({"model": model, "qid": q["qid"], "ecg_id": q["ecg_id"], "image_id": q["image_id"],
+                             "variant": q["variant"], "seed": reg[q["image_id"]]["seed"],
                              "param": q["param"], "truth": q["answer"], "image_hash": image_hash(img),
                              "norm": norm, **sc, "raw": resp.get("raw"), "cost_usd": resp.get("cost_usd")})
                 if spent > a.budget:

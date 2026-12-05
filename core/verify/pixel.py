@@ -9,106 +9,208 @@ Steps (as specified in the design):
  5. Delineate boundaries         -> 10%-of-peak rule per wave group, per lead, per beat.
  6. Calculate measurements       -> HR, PR, QRS, QT, QTcF with the global conventions.
  7. Compare against references   -> done in adjudicate.py.
-Uses only LAYOUT (the format's template) from the renderer, never its settings.
+Uses only the format templates (LAYOUTS, pulse/label conventions) from the renderer, never
+its settings: grid scale, gain, speed, layout and row positions are measured from the image.
 """
 from __future__ import annotations
 
 import numpy as np
 from PIL import Image
 
-from core.render.paper import LAYOUT, row_baseline_mm
+from core.render.paper import LAYOUTS, n_rows, LABEL_ZONE_MM, PULSE_MS, PULSE_GAP_MM, RHYTHM_LEAD, DURATION_S
 from core.signal.model import LEADS, BOUNDARY_FRAC, MIN_AMP, VISIBLE
 
-PIXEL_VERSION = "v2"  # v2: hump-based P/T windows, PVC exclusion, peak-based beats
+PIXEL_VERSION = "v3"  # v3: any grid colour/DPI, pulse-based layout + calibration, trace tracking
+# v2: hump-based P/T windows, PVC exclusion, peak-based beats
 
 SUSTAIN_S = 0.006
 FS = 1000
 
 
 # ---------- 1. grid and calibration ----------
-def _period(profile: np.ndarray) -> float:
-    p = profile - profile.mean()
-    ac = np.correlate(p, p, "full")[p.size - 1:]
-    lo, hi = 10, min(400, p.size // 4)
-    L = lo + int(np.argmax(ac[lo:hi]))            # strongest: 5 mm major lines
-    peaks = []
-    for n in range(1, 30):
-        c = int(round(n * L))
-        if c + 3 >= ac.size:
+def _major_spacing(profile: np.ndarray) -> float:
+    """Spacing (px) of the major (5 mm) grid lines along one axis.
+
+    Grid lines are found as peaks of the darkness profile; major lines are the darker
+    cluster. A straight-line fit of their positions against their index gives the
+    spacing with sub-pixel accuracy even when lines are snapped to whole pixels.
+    """
+    from scipy.signal import find_peaks
+    pk, _ = find_peaks(profile, distance=2, prominence=0.10 * profile.max())
+    if pk.size < 4:
+        raise ValueError("grid lines not found")
+    h = profile[pk]
+    thr = (h.min() + h.max()) / 2
+    for _ in range(20):                      # two-cluster split (1-D k-means)
+        lo, hi = h[h <= thr], h[h > thr]
+        if lo.size == 0 or hi.size == 0:
             break
-        w = ac[c - 3:c + 4]
-        k = c - 3 + int(np.argmax(w))
-        if 1 <= k < ac.size - 1:
-            y0, y1, y2 = ac[k - 1], ac[k], ac[k + 1]
-            d = (y0 - y2) / (2 * (y0 - 2 * y1 + y2)) if (y0 - 2 * y1 + y2) != 0 else 0
-            peaks.append((n, k + d))
-    n, x = np.array(peaks).T
-    slope = np.polyfit(n, x, 1)[0]
-    return slope / 5.0                              # px per mm
+        new = (lo.mean() + hi.mean()) / 2
+        if abs(new - thr) < 1e-6:
+            break
+        thr = new
+    major = pk[h > thr].astype(float)
+    if major.size < 3:
+        raise ValueError("major grid lines not found")
+    # sub-pixel centre of each major line (3-point centroid)
+    cen = []
+    for x in major.astype(int):
+        lo_, hi_ = max(x - 1, 0), min(x + 2, profile.size)
+        w = profile[lo_:hi_]
+        cen.append(float((np.arange(lo_, hi_) * w).sum() / w.sum()))
+    cen = np.array(cen)
+    d = np.diff(cen)
+    med = np.median(d)
+    step = float(np.mean(d[np.abs(d - med) < 0.3 * med]))   # integer-snapped lines: mean, not median
+    for _ in range(3):                                       # refine the index assignment
+        n = np.round((cen - cen[0]) / step)
+        step = float(np.polyfit(n, cen, 1)[0])
+    return step
 
 
 def detect_grid(rgb: np.ndarray) -> float:
-    r, g, b = (rgb[..., i].astype(int) for i in range(3))
-    grid = (r > 180) & (r - g > 20) & (r - b > 20)
-    ppm_x = _period(grid.sum(0).astype(float))
-    ppm_y = _period(grid.sum(1).astype(float))
+    """px per mm from the major grid lines. Colour-agnostic: the profile is the
+    darkness of non-ink pixels, so red, green, blue and grey grids all work."""
+    lum = rgb.astype(float).mean(-1)
+    w = np.clip(250.0 - lum, 0, None)
+    w[lum < INK_LUM] = 0
+    ppm_x = _major_spacing(w.sum(0)) / 5.0
+    ppm_y = _major_spacing(w.sum(1)) / 5.0
     return float((ppm_x + ppm_y) / 2)
 
 
+INK_LUM = 130   # trace / text / pulse ink is darker than every grid colour's major lines
+WEIGHT_LUM = 200.0  # centroid weight = darkness below this (minor grid lines ~220+ weigh 0)
+
+
 def dark_mask(rgb):
-    r, g, b = (rgb[..., i].astype(int) for i in range(3))
-    return (r < 110) & (g < 110) & (b < 110)
+    return rgb.astype(int).mean(-1) < INK_LUM
+
+
+# Standard machine settings the reader snaps to (a human reading the printout does the same).
+STD_SPEEDS = (25.0, 50.0)
+STD_GAINS = (5.0, 10.0, 20.0)
+LAYOUT_BY_ROWS = {n_rows(k): k for k in LAYOUTS}
+
+
+def _snap(x, std, tol=0.10):
+    best = min(std, key=lambda s: abs(x - s) / s)
+    return best if abs(x - best) / best <= tol else x
+
+
+def _runs(idx):
+    """Split sorted indices into contiguous runs -> list of (start, end)."""
+    if idx.size == 0:
+        return []
+    br = np.nonzero(np.diff(idx) > 1)[0]
+    starts = np.r_[idx[0], idx[br + 1]]
+    ends = np.r_[idx[br], idx[-1]]
+    return list(zip(starts, ends))
 
 
 def detect_calibration(dark, ppm):
-    """Pulse height -> gain (mm/mV); pulse width -> paper speed (mm/s)."""
-    gains, widths = [], []
-    for r in range(4):
-        by = row_baseline_mm(r) * ppm
-        y0, y1 = int(by - 25 * ppm), int(by + 3 * ppm)
-        x1 = int((LAYOUT["margin_left_mm"] - 0.5) * ppm)
-        sub = dark[max(y0, 0):y1, 0:x1]
-        ys, xs = np.nonzero(sub)
-        if ys.size == 0:
+    """Find the calibration pulses in the left margin.
+
+    Rising edge: the leftmost columns holding a vertical ink run >= 3 mm. Each run
+    there is one row's pulse (count -> layout). Falling edge: the next such column
+    group to the right at the same height. Height -> gain, width -> speed
+    (snapped to standard values), pulse bottom -> row baseline.
+    """
+    H, W = dark.shape
+    xmax = int(25 * ppm)
+    min_run = int(3 * ppm)
+    cols = {}
+    for x in range(min(xmax, W)):
+        rs = [(a, b) for a, b in _runs(np.flatnonzero(dark[:, x])) if b - a + 1 >= min_run]
+        if rs:
+            cols[x] = rs
+    if not cols:
+        raise ValueError("no calibration pulse found")
+    xs = sorted(cols)
+    # group adjacent columns into edges
+    edges, cur = [], [xs[0]]
+    for x in xs[1:]:
+        if x - cur[-1] <= 1:
+            cur.append(x)
+        else:
+            edges.append(cur)
+            cur = [x]
+    edges.append(cur)
+    rise = edges[0]
+    rows = []
+    for a, b in cols[rise[len(rise) // 2]]:
+        # falling edge: first later edge with a run overlapping this one
+        fall = None
+        for e in edges[1:]:
+            if any(min(b, b2) - max(a, a2) > 0.5 * (b - a) for a2, b2 in cols[e[len(e) // 2]]):
+                fall = e
+                break
+        if fall is None:
             continue
-        top = ys.min()
-        plat_cols = np.unique(xs[ys <= top + 1])
-        xm = int(np.median(plat_cols))
-        col = sub[:, xm]
-        run = 0
-        while top + run < col.size and col[top + run]:
-            run += 1
-        thick = max(run, 1)
-        top_c = top + (thick - 1) / 2
-        lead_in = ys[xs < plat_cols.min() - 2 * thick]
-        if lead_in.size == 0:
-            continue
-        base_c = float(np.median(lead_in))
-        gains.append((base_c - top_c) / ppm)     # mm for 1 mV
-        extent = plat_cols.max() - plat_cols.min() + 1
-        widths.append((extent - thick) / ppm)
-    gain = float(np.median(gains))
-    speed = float(np.median(widths)) / (LAYOUT["pulse_ms"] / 1000)
-    return gain, speed
+        thick = max(len(rise), 1)
+        x_r, x_f = float(np.mean(rise)), float(np.mean(fall))
+        rows.append({"top": a, "bottom": b, "x_rise": x_r, "x_fall": x_f, "thick": thick})
+    if not rows:
+        raise ValueError("calibration pulse has no falling edge")
+    thick = float(np.median([r["thick"] for r in rows]))
+    gains = [((r["bottom"] - r["top"] + 1) - thick) / ppm for r in rows]
+    widths = [(r["x_fall"] - r["x_rise"]) / ppm for r in rows]
+    gain_raw = float(np.median(gains))
+    speed_raw = float(np.median(widths)) / (PULSE_MS / 1000)
+    baselines = [r["bottom"] - (thick - 1) / 2 for r in rows]
+    x0 = float(np.median([r["x_fall"] for r in rows])) + PULSE_GAP_MM * ppm
+    n = len(rows)
+    return {
+        "gain": _snap(gain_raw, STD_GAINS), "speed": _snap(speed_raw, STD_SPEEDS),
+        "gain_raw": gain_raw, "speed_raw": speed_raw,
+        "n_rows": n, "layout": LAYOUT_BY_ROWS.get(n),
+        "baselines_px": baselines, "x0_px": x0,
+        "row_h_px": float(np.median(np.diff(baselines))) if n > 1 else None,
+    }
 
 
 # ---------- 2-4. extract and reconstruct ----------
-def extract_trace(dark, ppm, gain, speed, row, t0, t1):
-    by = row_baseline_mm(row) * ppm
-    half = LAYOUT["row_h_mm"] / 2 * ppm
-    y0, y1 = int(by - 1.2 * half), int(by + 0.8 * half)
-    x_start = (LAYOUT["margin_left_mm"] + t0 * speed + LAYOUT["label_zone_mm"]) * ppm
-    x_end = (LAYOUT["margin_left_mm"] + t1 * speed) * ppm - 2
-    xs = np.arange(int(np.ceil(x_start)), int(x_end))
+def extract_trace(dark, ppm, cal, row, t0, t1, lum=None):
+    """Follow one trace across [t0, t1) in a row band; returns (t, mV) at 1 kHz.
+
+    Per column the ink runs inside the row band are found and the run closest to
+    the previous column's trace position is kept, so a neighbouring lead that
+    overlaps into this row is not averaged in. With `lum` (grey levels) the centre
+    is the darkness-weighted centroid of that run +-2 px, which recovers the
+    anti-aliased line's sub-pixel position (needed at 100-200 dpi).
+    """
+    gain, speed, x0 = cal["gain"], cal["speed"], cal["x0_px"]
+    by = cal["baselines_px"][row]
+    rh = cal["row_h_px"]
+    y0 = int(max(by - 0.6 * rh, 0))
+    y1 = int(min(by + 0.4 * rh, dark.shape[0]))
+    x_start = x0 + (t0 * speed + LABEL_ZONE_MM) * ppm
+    x_end = x0 + t1 * speed * ppm - 2
+    xs = np.arange(int(np.ceil(x_start)), int(min(x_end, dark.shape[1])))
+    if xs.size < 10:
+        return None
     band = dark[y0:y1, xs]
-    ys = np.arange(y0, y1)[:, None]
-    cnt = band.sum(0)
-    yc = np.where(cnt > 0, (band * ys).sum(0) / np.maximum(cnt, 1), np.nan)
+    wband = None if lum is None else np.clip(WEIGHT_LUM - lum[y0:y1, xs], 0, None)
+    yc = np.full(xs.size, np.nan)
+    prev = by - y0
+    for j in range(xs.size):
+        rs = _runs(np.flatnonzero(band[:, j]))
+        if not rs:
+            continue
+        a, b = min(rs, key=lambda r: 0 if r[0] <= prev <= r[1] else min(abs(r[0] - prev), abs(r[1] - prev)))
+        if wband is None:
+            yc[j] = (a + b) / 2
+        else:
+            lo_, hi_ = max(a - 2, 0), min(b + 3, band.shape[0])
+            w = wband[lo_:hi_, j]
+            yc[j] = float((np.arange(lo_, hi_) * w).sum() / w.sum())
+        prev = yc[j]
+    yc += y0
     ok = ~np.isnan(yc)
     if ok.sum() < 10:
         return None
     yc = np.interp(np.arange(yc.size), np.nonzero(ok)[0], yc[ok])
-    t = (xs / ppm - LAYOUT["margin_left_mm"]) / speed
+    t = (xs - x0) / ppm / speed
     v = (by - yc) / ppm / gain
     # isoelectric baseline = mode of the trace
     hist, edges = np.histogram(v, bins=np.arange(v.min(), v.max() + 0.004, 0.002))
@@ -204,7 +306,9 @@ def delineate_p(t, v, q, lower_t):
     """P = last hump before the QRS onset, after lower_t (previous T end / PVC)."""
     def idx(x):
         return int(round((x - t[0]) * FS))
-    p1 = q["on_i"] - int(0.015 * FS)
+    # End 30 ms before QRS onset: the QRS foot (below its 10% threshold but up to
+    # ~0.1 mV) must not count as a hump. The P peak is always >= 50 ms before onset.
+    p1 = q["on_i"] - int(0.030 * FS)
     p0 = max(q["on_i"] - int(0.42 * FS), idx(lower_t))
     if p0 <= 0 or p1 - p0 < int(0.08 * FS):
         return None
@@ -298,19 +402,23 @@ def measure(path: str) -> dict:
     rgb = np.asarray(Image.open(path).convert("RGB"))
     ppm = detect_grid(rgb)
     dark = dark_mask(rgb)
-    gain, speed = detect_calibration(dark, ppm)
+    cal = detect_calibration(dark, ppm)
+    if cal["layout"] is None:
+        raise ValueError(f"unknown layout with {cal['n_rows']} rows")
+    L = LAYOUTS[cal["layout"]]
 
-    rt, rv = extract_trace(dark, ppm, gain, speed, 3, 0.0, LAYOUT["duration_s"])
+    lum = rgb.astype(float).mean(-1)
+    rt, rv = extract_trace(dark, ppm, cal, cal["n_rows"] - 1, 0.0, DURATION_S, lum)
     anchors = detect_anchors(rt, rv)
     is_pvc = classify_beats(rt, rv, anchors)
     vis = anchors[(anchors >= VISIBLE[0]) & (anchors <= VISIBLE[1])]
     rr = float(np.mean(np.diff(vis)))
 
     per_lead = {}
-    for c, col in enumerate(LAYOUT["cols"]):
-        t0, t1 = c * LAYOUT["panel_s"], (c + 1) * LAYOUT["panel_s"]
+    for c, col in enumerate(L["cols"]):
+        t0, t1 = c * L["panel_s"], (c + 1) * L["panel_s"]
         for r, lead in enumerate(col):
-            tr = extract_trace(dark, ppm, gain, speed, r, t0, t1)
+            tr = extract_trace(dark, ppm, cal, r, t0, t1, lum)
             beats = delineate_lead(*tr, anchors, is_pvc) if tr is not None else []
             per_lead[lead] = _median_beats(beats)
 
@@ -322,7 +430,9 @@ def measure(path: str) -> dict:
     q_on, q_off, t_off = min(q_ons), max(q_offs), max(t_offs)
     qt = t_off - q_on
     return {
-        "calibration": {"px_per_mm": ppm, "gain_mm_mv": gain, "speed_mm_s": speed},
+        "calibration": {"px_per_mm": ppm, "gain_mm_mv": cal["gain"], "speed_mm_s": cal["speed"],
+                        "gain_raw": cal["gain_raw"], "speed_raw": cal["speed_raw"],
+                        "layout": cal["layout"], "n_rows": cal["n_rows"]},
         "hr_bpm": 60.0 / rr,
         "pr_ms": None if p_on is None else (q_on - p_on) * 1000,
         "qrs_ms": (q_off - q_on) * 1000,
