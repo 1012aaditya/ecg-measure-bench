@@ -87,7 +87,27 @@ If this file and the doc disagree, **this file wins** (it reflects what was actu
   severity: wander 24/14/8 dB, mixed 26/18/12, motion 35/25/17, hum 41/33/27, emg 45/35/30.
   pixel_status on noisy images UNDERESTIMATES human measurability (e.g. mild wander):
   measurability/abstention labels for noisy items must come from the human audit (Step 4).
-- 237 tests pass (`pytest -q`).
+- Step 2e DONE: image degradation (`core/render/degrade.py`, DEGRADER_VERSION v1), image only.
+  Severity 1-3 scales the whole chain: grid fade 0/0.3/0.4, rotation 0.5-2/2-4/4-8 deg +
+  perspective (one homography; canvas enlarged so the whole page stays in frame),
+  top/right/bottom crop (left margin with the pulses kept), curl (s2-s3; stored, not undone),
+  blur 0.6/1.2/2.0 px, effective 220/160/100 dpi, Augraphy (LightingGradient; + ShadowCast,
+  SubtleNoise; + InkBleed), JPEG 85/60/40 (.jpg). Seeded [seed, 51]; Augraphy seeded via
+  random/np.random and deterministic. Each ECG now gives 4 images: base, print variant,
+  noise variant, photo of the base (`photo_severity`: 1 + (seed // 9) % 3). Photos are
+  verified with KNOWN geometry: the stored homography is undone before measuring
+  (`measure(path, rectify)`), and a parameter falls back to the clean twin when the photo
+  does not agree (`verified_on` = image | clean_twin; also for noise). Estimating the
+  geometry from the photo alone is not attempted. Pixel v5: illumination flattening (paper
+  background by grey dilation), ink/weight thresholds adaptive on the brightest channel
+  (clean printouts give exactly 130/200), grid x/y scales must agree within 2%.
+  100 dpi now only appears as photo severity 3. Runner sends .jpg as image/jpeg.
+  198 ECGs / 792 images / 3,766 questions: clean images still 99-100% per rhythm and
+  >= 94.4% per print variant (calibration 396/396). Photos (rectified pixel recovery,
+  HR / PR / QRS / QT): s1 89/88/89/86% (calibration 64/72), s2 83/47/54/65%, s3 0% (100 dpi +
+  blur 2 px + curl: pulses/grid unreadable). 942 photo questions, 490 verified on the photo
+  itself, 452 on the clean twin. Noise results as in 2d (pixel v5 moved them by a few points).
+- 263 tests pass (`pytest -q`).
 - Eval runner written but **not yet run against a real API** (needs ANTHROPIC_API_KEY).
 
 ## Commands
@@ -195,17 +215,17 @@ python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --
 
 ## Roadmap
 
-**Step 2 — widen generation (in progress: 2a-2d done; next 2e image degradation)**
+**Step 2 — widen generation (DONE: 2a-2e)**
 - Rhythms (done): sinus brady/tachy (40-160 bpm), sinus arrhythmia, AF (irregular RR, no P,
   fibrillatory baseline), PVCs (wide, no P; excluded from QTc), 1st-degree AVB (PR > 200),
   Mobitz I (lengthening PR, dropped QRS), BBB (QRS >= 120). Sample abnormal bands evenly.
 - Signal noise (done): baseline wander, 50 Hz hum, EMG, electrode motion; own seed; SNR logged.
 - Renderer knobs (done; DPI 150-300): 50 mm/s, 5/20 mm/mV, grid colours, DPI 100-300, 6x2 layout, printed
   machine annotation (correct or deliberately wrong = trap) with clean twins.
-- Degradation (image only, Augraphy + OpenCV): warp, rotation <= 8 deg, curl, shadow, blur,
+- Degradation (done; known-geometry verification) (image only, Augraphy + OpenCV): warp, rotation <= 8 deg, curl, shadow, blur,
   JPEG, grid fade, crop; severity 0-3; store transform matrix; pixel pipeline undoes it.
   If digitisation fails on heavy photos, verify on the clean twin and reuse its truth.
-- Adjudication causes for rendering (clipping, lead overlap) vs digitisation.
+- Adjudication causes for rendering (clipping, lead overlap) vs digitisation (done).
 
 **Step 3 — benchmark factory**: tiers T1-T7 (scale reading, rate, intervals, QTc, counting,
 thresholds, traps), task validity (blind-model check, prior-baseline check, shuffled-image

@@ -15,10 +15,10 @@ def make_questions(image_id: str, ecg_id: str, reference: dict, adjudication: di
                    verified_by: dict | None = None) -> list[dict]:
     """One question per verified parameter of one image.
 
-    Verified = adjudicated agree on this image, or, for signal-noise variants, on the
-    clean twin (`verified_by` = the twin's adjudication); the reference is the same
-    generator truth either way. `pixel_status` keeps this image's own adjudication
-    (on a noisy image: whether classical CV could still recover the value).
+    Verified = adjudicated agree on this image, or, for signal-noise and photo variants,
+    on the clean twin (`verified_by` = the twin's adjudication); the reference is the same
+    generator truth either way. `verified_on` says which ("image" whenever this image
+    agrees); `pixel_status` keeps this image's own adjudication.
     """
     gate = adjudication if verified_by is None else verified_by
     qs = []
@@ -37,7 +37,7 @@ def make_questions(image_id: str, ecg_id: str, reference: dict, adjudication: di
             "text": text,
             "unit": unit,
             "answer": round(reference[key], 1),
-            "verified_on": "image" if verified_by is None else "clean_twin",
+            "verified_on": "image" if adjudication[key]["status"] == "agree" else "clean_twin",
             "pixel_status": adjudication[key]["status"],
         })
     return qs

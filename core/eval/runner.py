@@ -22,6 +22,10 @@ def _b64(path: str) -> str:
     return base64.b64encode(Path(path).read_bytes()).decode()
 
 
+def _mime(path: str) -> str:
+    return "image/jpeg" if Path(path).suffix.lower() in (".jpg", ".jpeg") else "image/png"
+
+
 def image_hash(path: str) -> str:
     return "sha256:" + hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -34,7 +38,7 @@ def call_model(model: str, image_path: str, question: dict, cache_dir: Path, max
     if cache.exists():
         return json.loads(cache.read_text())
     msg = [{"role": "user", "content": [
-        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_b64(image_path)}"}},
+        {"type": "image_url", "image_url": {"url": f"data:{_mime(image_path)};base64,{_b64(image_path)}"}},
         {"type": "text", "text": prompt},
     ]}]
     t0 = time.time()

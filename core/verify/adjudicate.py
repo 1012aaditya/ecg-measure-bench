@@ -29,7 +29,8 @@ def check_calibration(pixel: dict | None, render_meta: dict | None) -> dict:
 
 
 def adjudicate(math: dict, pixel: dict | None, pixel_error: str | None = None,
-               render_meta: dict | None = None, noise_meta: dict | None = None) -> dict:
+               render_meta: dict | None = None, noise_meta: dict | None = None,
+               degrade_meta: dict | None = None) -> dict:
     out = {}
     cal = check_calibration(pixel, render_meta)
     overlap = (render_meta or {}).get("overlap_leads") or []
@@ -39,6 +40,8 @@ def adjudicate(math: dict, pixel: dict | None, pixel_error: str | None = None,
             continue
         if pixel is None:
             out[k] = {"status": "disagree", "cause": "digitisation", "detail": pixel_error}
+            if degrade_meta:
+                out[k]["detail"] = f"photo s{degrade_meta['severity']}: {pixel_error}"
             continue
         if cal["status"] == "disagree":
             out[k] = {"status": "disagree", "cause": "digitisation", "detail": "calibration misread"}
@@ -51,7 +54,9 @@ def adjudicate(math: dict, pixel: dict | None, pixel_error: str | None = None,
         if abs(diff) <= tol:
             out[k] = {"status": "agree", "diff": round(diff, 2), "tol": tol}
         else:
-            if noise_meta and noise_meta.get("severity", 0) > 0:
+            if degrade_meta:
+                cause, detail = "digitisation", f"photo degradation s{degrade_meta['severity']}"
+            elif noise_meta and noise_meta.get("severity", 0) > 0:
                 cause = "ambiguous_boundary"
                 detail = f"signal noise: {noise_meta['type']} s{noise_meta['severity']}"
             elif overlap:

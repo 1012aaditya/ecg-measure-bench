@@ -20,7 +20,8 @@ from PIL import Image
 from core.render.paper import LAYOUTS, n_rows, LABEL_ZONE_MM, PULSE_MS, PULSE_GAP_MM, RHYTHM_LEAD, DURATION_S
 from core.signal.model import LEADS, BOUNDARY_FRAC, MIN_AMP, VISIBLE
 
-PIXEL_VERSION = "v4"  # v4: noise conditioning (mains notch, adaptive low-pass, isoelectric baseline)
+PIXEL_VERSION = "v5"  # v5: illumination flattening; optional rectification of degraded photos
+# v4: noise conditioning (mains notch, adaptive low-pass, isoelectric baseline)
 # v3: any grid colour/DPI, pulse-based layout + calibration, trace tracking
 # v2: hump-based P/T windows, PVC exclusion, peak-based beats
 
@@ -58,25 +59,34 @@ def _major_spacing(profile: np.ndarray) -> float:
     for x in major.astype(int):
         lo_, hi_ = max(x - 1, 0), min(x + 2, profile.size)
         w = profile[lo_:hi_]
-        cen.append(float((np.arange(lo_, hi_) * w).sum() / w.sum()))
+        if w.sum() > 0:
+            cen.append(float((np.arange(lo_, hi_) * w).sum() / w.sum()))
     cen = np.array(cen)
+    if cen.size < 3 or not np.all(np.isfinite(cen)):
+        raise ValueError("major grid lines not found")
     d = np.diff(cen)
     med = np.median(d)
-    step = float(np.mean(d[np.abs(d - med) < 0.3 * med]))   # integer-snapped lines: mean, not median
+    good = d[np.abs(d - med) < 0.3 * med]
+    if med <= 0 or good.size == 0:
+        raise ValueError("major grid lines not found")
+    step = float(np.mean(good))   # integer-snapped lines: mean, not median
     for _ in range(3):                                       # refine the index assignment
         n = np.round((cen - cen[0]) / step)
         step = float(np.polyfit(n, cen, 1)[0])
     return step
 
 
-def detect_grid(rgb: np.ndarray) -> float:
+def detect_grid(rgb: np.ndarray, dark: np.ndarray | None = None) -> float:
     """px per mm from the major grid lines. Colour-agnostic: the profile is the
-    darkness of non-ink pixels, so red, green, blue and grey grids all work."""
+    darkness of non-ink pixels, so red, green, blue and grey grids all work.
+    Raises if the x and y scales disagree (> 2%): an unreadable grid."""
     lum = rgb.astype(float).mean(-1)
     w = np.clip(250.0 - lum, 0, None)
-    w[lum < INK_LUM] = 0
+    w[dark_mask(rgb) if dark is None else dark] = 0
     ppm_x = _major_spacing(w.sum(0)) / 5.0
     ppm_y = _major_spacing(w.sum(1)) / 5.0
+    if abs(ppm_x / ppm_y - 1) > 0.02:
+        raise ValueError(f"grid scales disagree: x {ppm_x:.3f} y {ppm_y:.3f} px/mm")
     return float((ppm_x + ppm_y) / 2)
 
 
@@ -84,8 +94,25 @@ INK_LUM = 130   # trace / text / pulse ink is darker than every grid colour's ma
 WEIGHT_LUM = 200.0  # centroid weight = darkness below this (minor grid lines ~220+ weigh 0)
 
 
-def dark_mask(rgb):
-    return rgb.astype(int).mean(-1) < INK_LUM
+def ink_levels(rgb) -> tuple[float, float]:
+    """(ink, paper) levels of the brightest channel: ink is achromatic and dark in every
+    channel, a coloured grid is bright in at least one. Clean printouts give (0, 255)."""
+    v = rgb.max(-1)
+    return float(np.percentile(v, 0.1)), float(np.median(v))
+
+
+def thresholds(rgb) -> tuple[float, float]:
+    """(ink threshold, centroid-weight threshold) on the brightest channel, scaled between
+    the image's own ink and paper levels; clean printouts give exactly (130, 200)."""
+    ink, paper = ink_levels(rgb)
+    span = max(paper - ink, 1.0)
+    return ink + (INK_LUM / 255) * span, ink + (WEIGHT_LUM / 255) * span
+
+
+def dark_mask(rgb, thr: float | None = None):
+    if thr is None:
+        thr = thresholds(rgb)[0]
+    return rgb.max(-1) < thr
 
 
 # Standard machine settings the reader snaps to (a human reading the printout does the same).
@@ -171,7 +198,7 @@ def detect_calibration(dark, ppm):
 
 
 # ---------- 2-4. extract and reconstruct ----------
-def extract_trace(dark, ppm, cal, row, t0, t1, lum=None):
+def extract_trace(dark, ppm, cal, row, t0, t1, lum=None, wthr=None):
     """Follow one trace across [t0, t1) in a row band; returns (t, mV) at 1 kHz.
 
     Per column the ink runs inside the row band are found and the run closest to
@@ -191,7 +218,7 @@ def extract_trace(dark, ppm, cal, row, t0, t1, lum=None):
     if xs.size < 10:
         return None
     band = dark[y0:y1, xs]
-    wband = None if lum is None else np.clip(WEIGHT_LUM - lum[y0:y1, xs], 0, None)
+    wband = None if lum is None else np.clip((WEIGHT_LUM if wthr is None else wthr) - lum[y0:y1, xs], 0, None)
     yc = np.full(xs.size, np.nan)
     prev = by - y0
     for j in range(xs.size):
@@ -543,17 +570,43 @@ def classify_beats(t, v, anchors):
 
 
 # ---------- 6. measurements ----------
-def measure(path: str) -> dict:
+def flatten_illumination(rgb: np.ndarray) -> np.ndarray:
+    """Divide out uneven lighting (shadows, gradients): the paper background is estimated
+    by a large grey dilation (which erases thin ink and grid lines) and scaled to white.
+    On an evenly lit printout the background is already white and nothing changes."""
+    import cv2
+    lum = rgb.astype(np.float32).mean(-1)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))
+    bg = cv2.dilate(lum, k)
+    bg = cv2.GaussianBlur(bg, (0, 0), 15)
+    if bg.min() >= 250:
+        return rgb
+    gain = 255.0 / np.clip(bg, 30, 255)
+    return np.clip(rgb.astype(np.float32) * gain[..., None], 0, 255).astype(np.uint8)
+
+
+def load_image(path: str, rectify: dict | None = None) -> np.ndarray:
+    """RGB image; with `rectify` (homography + clean_size from the degrader's metadata),
+    the stored geometry is undone first (known-geometry verification of photos)."""
     rgb = np.asarray(Image.open(path).convert("RGB"))
-    ppm = detect_grid(rgb)
-    dark = dark_mask(rgb)
+    if rectify is not None:
+        from core.render.degrade import rectify as _rect
+        rgb = _rect(rgb, rectify["homography"], rectify["clean_size"])
+    return flatten_illumination(rgb)
+
+
+def measure(path: str, rectify: dict | None = None) -> dict:
+    rgb = load_image(path, rectify)
+    ink_thr, w_thr = thresholds(rgb)
+    dark = dark_mask(rgb, ink_thr)
+    ppm = detect_grid(rgb, dark)
     cal = detect_calibration(dark, ppm)
     if cal["layout"] is None:
         raise ValueError(f"unknown layout with {cal['n_rows']} rows")
     L = LAYOUTS[cal["layout"]]
 
-    lum = rgb.astype(float).mean(-1)
-    rt, rv = extract_trace(dark, ppm, cal, cal["n_rows"] - 1, 0.0, DURATION_S, lum)
+    lum = rgb.max(-1).astype(float)   # brightest channel: ink dark, coloured grid bright
+    rt, rv = extract_trace(dark, ppm, cal, cal["n_rows"] - 1, 0.0, DURATION_S, lum, w_thr)
     anchors = detect_anchors(rt, detection_signal(rv))
     wander = has_wander(rt, _notch(rv), anchors)
     step = max(1, int(round(FS / (ppm * cal["speed"]))))   # 1 kHz samples per image column
@@ -567,7 +620,7 @@ def measure(path: str) -> dict:
     for c, col in enumerate(L["cols"]):
         t0, t1 = c * L["panel_s"], (c + 1) * L["panel_s"]
         for r, lead in enumerate(col):
-            tr = extract_trace(dark, ppm, cal, r, t0, t1, lum)
+            tr = extract_trace(dark, ppm, cal, r, t0, t1, lum, w_thr)
             if tr is not None:
                 tv, vv = tr
                 vv, noisy = condition(tv, vv, anchors, wander, step)

@@ -6,3 +6,5 @@ pyyaml>=6
 litellm>=1.40
 neurokit2>=0.2.10
 pytest>=8
+augraphy>=8.2
+opencv-python-headless>=4.8

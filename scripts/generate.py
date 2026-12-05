@@ -1,10 +1,13 @@
 """Generate, render, verify and write questions for N ECGs.
 
-Each ECG (seed) gives three images: the base (25 mm/s, 10 mm/mV, 300 dpi, 3x4+II,
-red grid, no annotation, clean signal), one single-knob print variant, and one
-signal-noise variant (base print settings). The base is the clean twin of both.
-Print variants are verified on their own pixels; noise variants are verified on
-the clean twin (same truth), and their own pixel result is kept as `pixel_status`.
+Each ECG (seed) gives four images: the base (25 mm/s, 10 mm/mV, 300 dpi, 3x4+II,
+red grid, no annotation, clean signal), one single-knob print variant, one
+signal-noise variant (base print settings) and one photo of the base printout
+(image degradation, severity 1-3). The base is the clean twin of all three.
+Print variants are verified on their own pixels. Noise and photo variants are
+verified on their own pixels when possible (photos after undoing the stored
+geometry), otherwise on the clean twin (same truth); `verified_on` records which
+and `pixel_status` keeps the image's own result.
 
 Usage: python -m scripts.generate --n 30 --out data/v1
 """
@@ -19,6 +22,7 @@ import numpy as np
 from core.signal.model import generate, GENERATOR_VERSION, RHYTHMS
 from core.signal.noise import make_noise, snr_db, NOISE_TYPES, NOISE_VERSION
 from core.render.paper import render, annotation_text, RENDERER_VERSION
+from core.render.degrade import degrade, DEGRADER_VERSION
 from core.verify.pixel import measure, PIXEL_VERSION
 from core.verify.adjudicate import adjudicate, PARAMS
 from core.questions.templates import make_questions
@@ -77,6 +81,11 @@ TRAP_OFFSET = {"qtc_f_ms": (60, 120), "qt_ms": (60, 120), "pr_ms": (40, 80), "qr
 def noise_for(seed: int) -> tuple[str, int]:
     """Noise type = seed % 5 (coprime with 9 rhythms and 11 print variants); severity cycles 1-3."""
     return NOISE_TYPES[seed % len(NOISE_TYPES)], 1 + (seed // len(NOISE_TYPES)) % 3
+
+
+def photo_severity(seed: int, n_rhythms: int = len(RHYTHMS)) -> int:
+    """1 + (seed // 9) % 3: every rhythm meets every photo severity within 27 seeds."""
+    return 1 + (seed // n_rhythms) % 3
 
 
 def variant_for(seed: int, n_rhythms: int = len(RHYTHMS)) -> str:
@@ -182,24 +191,49 @@ def main():
                 "machine_annotation": None if ann is None else {k: v for k, v in ann.items() if k != "text"},
                 "noise": nmeta if is_noise else None,
                 "noise_version": NOISE_VERSION,
+                "degradation": None,
                 "pixel": None if pix is None else _round_tree(pix, 4),
                 "adjudication": adj,
             })
             qs += make_questions(image_id, ecg_id, ref, adj, variant, None if variant == "base" else base_id,
                                  verified_by=base_adj if is_noise else None)
+            if variant == "base":
+                base_img, base_meta, base_rec = img, meta, reg[-1]
+
+        # photo of the base printout (image degradation)
+        psev = photo_severity(seed, len(rhythms))
+        image_id = f"{ecg_id}_photo_s{psev}"
+        pimg = out / "images" / f"{image_id}.jpg"
+        dmeta = degrade(str(base_img), str(pimg), psev, seed)
+        rect = {"homography": dmeta["homography"], "clean_size": dmeta["clean_size"]}
+        try:
+            pix, err = measure(str(pimg), rect), None
+        except Exception as e:
+            pix, err = None, repr(e)
+        adj = adjudicate(tr, pix, err, base_meta, None, dmeta)
+        reg.append({**{k: v for k, v in base_rec.items() if k not in ("pixel", "adjudication")},
+                    "image_id": image_id, "variant": f"photo_s{psev}", "twin_image_id": base_id,
+                    "image": str(pimg.relative_to(out)), "degradation": dmeta, "degrader_version": DEGRADER_VERSION,
+                    "pixel": None if pix is None else _round_tree(pix, 4), "adjudication": adj})
+        qs += make_questions(image_id, ecg_id, ref, adj, f"photo_s{psev}", base_id, verified_by=base_adj)
     (out / "registry.jsonl").write_text("\n".join(json.dumps(r) for r in reg) + "\n")
     (out / "questions.jsonl").write_text("\n".join(json.dumps(q) for q in qs) + "\n")
 
     print(f"{a.n} ECGs, {len(reg)} images, {len(qs)} questions")
+    clean = [r for r in reg if not r["noise"] and not r["degradation"]]
     print("By rhythm (clean images: base + print variants):")
-    print("\n".join(agreement_table([r for r in reg if not r["noise"]], lambda r: r["signal"]["rhythm"])))
+    print("\n".join(agreement_table(clean, lambda r: r["signal"]["rhythm"])))
     print("By variant (all rhythms):           " + " | ".join(f"{k[:7]:>6s}" for k in PARAMS))
-    print("\n".join(agreement_table([r for r in reg if not r["noise"]], lambda r: r["variant"])))
-    print("Signal noise, pixel on the noisy image (questions use clean-twin verification):")
+    print("\n".join(agreement_table(clean, lambda r: r["variant"])))
+    print("Signal noise, pixel on the noisy image (else clean-twin verification):")
     print("\n".join(agreement_table([r for r in reg if r["noise"]],
                                  lambda r: f'{r["noise"]["type"]} s{r["noise"]["severity"]}')))
-    nq = sum(q["verified_on"] == "clean_twin" for q in qs)
-    print(f"Questions on noisy images: {nq} ({sum(q['verified_on'] == 'clean_twin' and q['pixel_status'] == 'agree' for q in qs)} also recovered by pixel)")
+    print("Photos, pixel after undoing the stored geometry (else clean-twin verification):")
+    print("\n".join(agreement_table([r for r in reg if r["degradation"]], lambda r: r["variant"])))
+    for kind in ("noise_", "photo_"):
+        sel = [q for q in qs if q["variant"].startswith(kind)]
+        print(f"Questions on {kind[:-1]} images: {len(sel)} "
+              f"({sum(q['verified_on'] == 'image' for q in sel)} verified on the image itself, rest on the clean twin)")
 
 
 if __name__ == "__main__":
