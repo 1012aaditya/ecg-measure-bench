@@ -9,6 +9,7 @@ Innodata Frontier AI Hackathon 2026 · Track 2 "Visual Task Factory".
 | | |
 | --- | --- |
 | Live Explorer | https://1012aaditya.github.io/ecg-measure-bench/ |
+| Benchmark download | [ecg_measure_bench_core_v1.zip](https://github.com/1012aaditya/ecg-measure-bench/releases/download/v1.0/ecg_measure_bench_core_v1.zip) (445 MB): the 1,301 leaderboard questions + controls, 1,262 images, verified answers, three models' raw replies |
 | Demo video (2:45) | [Releases › v1.0](https://github.com/1012aaditya/ecg-measure-bench/releases/tag/v1.0) |
 | Prototype brief | [`docs/BRIEF.md`](docs/BRIEF.md) |
 | Full results | [`data/v1/results/report.md`](data/v1/results/report.md) · [`summary.json`](data/v1/results/summary.json) |
@@ -108,6 +109,11 @@ python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --
 python -m scripts.evaluate --data data/v1 --subset core_v1.jsonl --budget 20 --models anthropic/claude-haiku-5-5
 python -m scripts.analyze --data data/v1 && python -m scripts.export_dashboard --data data/v1
 ```
+
+To score a model on the leaderboard set without building v1, unzip the
+[benchmark download](https://github.com/1012aaditya/ecg-measure-bench/releases/download/v1.0/ecg_measure_bench_core_v1.zip)
+and pass the folder: `python -m scripts.evaluate --data ecg_measure_bench_core_v1 --subset core_v1.jsonl --models ... --budget 20`
+(the zip is built by `python -m scripts.package_core`; all items are from the public test split).
 
 Models are called through LiteLLM, so any provider it supports can be added. Each run
 writes `data/v1/runs/EXP-*/manifest.json` (all module versions, model ids, decoding, git

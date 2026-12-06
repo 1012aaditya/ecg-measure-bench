@@ -26,3 +26,6 @@ data/v*/results/*
 !data/v*/results/dashboard.csv
 # Deck screenshots (kept local)
 docs/deck_assets/
+
+# Release packages (attached to GitHub releases)
+dist/
