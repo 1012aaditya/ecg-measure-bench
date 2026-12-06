@@ -1,14 +1,9 @@
 {
   "dataset": "sample",
-  "created_at": "2026-12-05T12:38:21+05:30",
-  "git_commit": "36d491c",
-  "args": {
-    "n": 30,
-    "start": 0,
-    "out": "data/sample",
-    "workers": 8,
-    "rhythms": "all"
-  },
+  "created_at": "2026-12-06T19:45:26+05:30",
+  "git_commit": "a51a79f",
+  "git_dirty": false,
+  "args": null,
   "versions": {
     "generator_version": "v4",
     "renderer_version": "v3.1",
