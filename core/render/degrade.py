@@ -22,7 +22,7 @@ import random
 import cv2
 import numpy as np
 
-DEGRADER_VERSION = "v1"
+DEGRADER_VERSION = "v1.1"  # v1.1: adds severity 4 (unreadable); s1-s3 unchanged
 BACKGROUND = (200, 200, 200)   # table / background behind the paper (light grey: never "ink")
 
 LEVELS = {
@@ -35,6 +35,11 @@ LEVELS = {
     3: {"rot_deg": (4.0, 8.0), "persp": 0.025, "crop": 0.020, "curl": 0.005, "fade": 0.4,
         "blur_px": 2.0, "dpi": 100, "jpeg": 40,
         "augraphy": ["LightingGradient", "ShadowCast", "SubtleNoise", "InkBleed"]},
+    # s4 = deliberately unreadable (abstention set, Step 3): 50 dpi, heavy blur and texture.
+    # Not part of the severity curve; human audit confirms it is unreadable (Step 4).
+    4: {"rot_deg": (4.0, 8.0), "persp": 0.030, "crop": 0.020, "curl": 0.008, "fade": 0.6,
+        "blur_px": 4.0, "dpi": 50, "jpeg": 25,
+        "augraphy": ["LightingGradient", "ShadowCast", "NoiseTexturize", "InkBleed"]},
 }
 
 
@@ -61,7 +66,7 @@ def _augraphy(img, names, seed):
 def degrade(src: str, dst: str, severity: int, seed: int, src_dpi: int = 300) -> dict:
     """Write a degraded copy of `src` to `dst` (.jpg). Returns metadata incl. the homography."""
     if severity not in LEVELS:
-        raise ValueError("severity must be 1, 2 or 3")
+        raise ValueError("severity must be 1-3 (or 4 = unreadable)")
     L = LEVELS[severity]
     rng = np.random.default_rng([seed, 51])
     img = cv2.imread(src, cv2.IMREAD_COLOR)

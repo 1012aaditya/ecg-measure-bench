@@ -1,0 +1,106 @@
+{
+  "dataset": "sample",
+  "created_at": "2026-12-05T12:38:21+05:30",
+  "git_commit": "36d491c",
+  "args": {
+    "n": 30,
+    "start": 0,
+    "out": "data/sample",
+    "workers": 8,
+    "rhythms": "all"
+  },
+  "versions": {
+    "generator_version": "v4",
+    "renderer_version": "v3.1",
+    "pixel_version": "v5.2",
+    "noise_version": "v1",
+    "degrader_version": "v1.1",
+    "factory_version": "v1"
+  },
+  "counts": {
+    "ecgs": 30,
+    "images": 122,
+    "questions": 917,
+    "by_split_ecgs": {
+      "public_test": 22,
+      "private_test": 4,
+      "dev": 4
+    },
+    "by_split_questions": {
+      "public_test": 683,
+      "private_test": 116,
+      "dev": 118
+    },
+    "by_rhythm_ecgs": {
+      "normal_sinus": 4,
+      "sinus_brady": 4,
+      "sinus_tachy": 4,
+      "sinus_arrhythmia": 3,
+      "af": 3,
+      "pvc": 3,
+      "avb1": 3,
+      "mobitz1": 3,
+      "bbb": 3
+    },
+    "by_qtc_band_ecgs": {
+      "normal": 17,
+      "borderline": 7,
+      "prolonged": 6
+    },
+    "by_variant_images": {
+      "base": 30,
+      "speed50": 3,
+      "noise_wander": 6,
+      "photo": 31,
+      "gain5": 3,
+      "noise_hum": 6,
+      "gain20": 3,
+      "noise_emg": 6,
+      "dpi150": 3,
+      "noise_motion": 6,
+      "dpi200": 3,
+      "noise_mixed": 6,
+      "grid_green": 3,
+      "grid_blue": 3,
+      "grid_gray": 3,
+      "layout_6x2": 2,
+      "ann_correct": 2,
+      "ann_trap": 2,
+      "blank": 1
+    },
+    "by_tier_questions": {
+      "T1": 120,
+      "T2": 122,
+      "T3": 346,
+      "T4": 122,
+      "T5": 44,
+      "T6": 161,
+      "T7": 2
+    },
+    "abstain_expected": 16,
+    "abstain_ok": 0,
+    "verified_on": {
+      "image": 783,
+      "clean_twin": 118,
+      "generator": 6,
+      "construction": 10
+    },
+    "prior_solvable_by_tier": {
+      "T1": 0.925,
+      "T2": 0.098,
+      "T3": 0.572,
+      "T4": 0.623,
+      "T5": 0.523,
+      "T6": 0.807,
+      "T7": 1.0
+    }
+  },
+  "sha256": {
+    "registry.jsonl": "ca49da53a5d2bcd76786bd59e64f4b38a1bbf74fdca46d60017d615715abb87e",
+    "questions.jsonl": "35048fa70329a1a62c0e6e57c302a8025a24b30f5b1519024d0cb27d06ba4c47",
+    "controls/no_image.jsonl": "44b2484a3b628701187d4f782fc559a3168b3f4f0b1adaae81dfd0b11cc89f97",
+    "controls/shuffled_image.jsonl": "968ed341db8522050bdfc316a436f99cb054b1a7f5892bcd396697f384450600",
+    "images": "4b2271789c7ca6d510d46e6a09ff8824bdcc6deda343e571a8a4480d7698fff7"
+  },
+  "images_bytes": 42679880
+}

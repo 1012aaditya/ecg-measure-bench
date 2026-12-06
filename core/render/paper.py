@@ -20,8 +20,9 @@ import matplotlib.pyplot as plt
 from core.signal.model import LEADS
 
 # v3: layouts 3x4+II / 6x2+II, speed/gain/dpi/grid knobs, printed annotations.
+# v3.1: traces=False draws a blank grid (abstention control); other images unchanged.
 # Base settings (25 mm/s, 10 mm/mV, 300 dpi, 3x4+II, red grid) draw the same image as v1/v2.
-RENDERER_VERSION = "v3"
+RENDERER_VERSION = "v3.1"
 
 PULSE_X_MM = 3.0
 PULSE_MS = 200
@@ -105,7 +106,7 @@ def annotation_text(values: dict) -> str:
 
 
 def render(t, sig, path, speed=25.0, gain=10.0, dpi=300, layout="3x4+II", grid="red",
-           header=None, annotation=None):
+           header=None, annotation=None, traces=True):
     """Draw and save. Returns metadata about what was drawn."""
     L = LAYOUTS[layout]
     idx = {l: i for i, l in enumerate(LEADS)}
@@ -142,10 +143,12 @@ def render(t, sig, path, speed=25.0, gain=10.0, dpi=300, layout="3x4+II", grid="
         m = (t >= t0) & (t < t1)
         for r, lead in enumerate(col):
             b = row_baseline_mm(r, layout)
-            ax.plot(x_of(t[m]), b - sig[idx[lead], m] * gain, color="black", lw=lw, zorder=3)
+            if traces:
+                ax.plot(x_of(t[m]), b - sig[idx[lead], m] * gain, color="black", lw=lw, zorder=3)
             ax.text(x_of(t0) + 1.0, b - 9, lead, fontsize=7, color="black", zorder=4)
     b = row_baseline_mm(n_rows(layout) - 1, layout)
-    ax.plot(x_of(t), b - sig[idx[RHYTHM_LEAD]] * gain, color="black", lw=lw, zorder=3)
+    if traces:
+        ax.plot(x_of(t), b - sig[idx[RHYTHM_LEAD]] * gain, color="black", lw=lw, zorder=3)
     ax.text(x_of(0) + 1.0, b - 9, RHYTHM_LEAD, fontsize=7, color="black", zorder=4)
 
     head = header or f"ID ECG-SYN   {speed:g} mm/s   {gain:g} mm/mV"
@@ -153,8 +156,8 @@ def render(t, sig, path, speed=25.0, gain=10.0, dpi=300, layout="3x4+II", grid="
     if annotation:
         ax.text(ml + 90, 6, annotation, fontsize=7, color="black")
 
-    overlap = row_overlap(t, sig, gain, layout)
+    overlap = row_overlap(t, sig, gain, layout) if traces else []
     fig.savefig(path, dpi=dpi, facecolor="white")
     plt.close(fig)
     return {"speed_mm_s": speed, "gain_mm_mv": gain, "dpi": dpi, "layout": layout, "grid": grid,
-            "page_mm": [W, H], "annotation": annotation, "overlap_leads": overlap}
+            "page_mm": [W, H], "annotation": annotation, "overlap_leads": overlap, "traces": traces}

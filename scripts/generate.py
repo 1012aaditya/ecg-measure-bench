@@ -1,31 +1,36 @@
-"""Generate, render, verify and write questions for N ECGs.
+"""Generate, render and verify N ECGs, then build questions, controls and a manifest.
 
 Each ECG (seed) gives four images: the base (25 mm/s, 10 mm/mV, 300 dpi, 3x4+II,
 red grid, no annotation, clean signal), one single-knob print variant, one
 signal-noise variant (base print settings) and one photo of the base printout
 (image degradation, severity 1-3). The base is the clean twin of all three.
-Print variants are verified on their own pixels. Noise and photo variants are
-verified on their own pixels when possible (photos after undoing the stored
-geometry), otherwise on the clean twin (same truth); `verified_on` records which
-and `pixel_status` keeps the image's own result.
+Abstention controls: 1 in 50 ECGs also gets a blank-grid image and 1 in 25 an
+unreadable photo (severity 4). QTc is drawn from a band (normal / borderline /
+prolonged, 3:2:2 by seed % 7). Questions come from core.questions.factory.
 
-Usage: python -m scripts.generate --n 30 --out data/v1
+Usage:
+  python -m scripts.generate --n 30 --out data/sample            # tracked sample
+  python -m scripts.generate --n 1500 --out data/v1 --workers 8   # frozen dataset (images not in git)
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
-from core.signal.model import generate, GENERATOR_VERSION, RHYTHMS
+from core.signal.model import generate, GENERATOR_VERSION, RHYTHMS, BAND_ORDER, qtc_band_of
 from core.signal.noise import make_noise, snr_db, NOISE_TYPES, NOISE_VERSION
 from core.render.paper import render, annotation_text, RENDERER_VERSION
 from core.render.degrade import degrade, DEGRADER_VERSION
 from core.verify.pixel import measure, PIXEL_VERSION
 from core.verify.adjudicate import adjudicate, PARAMS
-from core.questions.templates import make_questions
+from core.questions.templates import make_questions  # noqa: F401  (kept for callers)
+from core.questions.factory import build_questions, FACTORY_VERSION
+from core.questions.validity import write_controls, write_manifest
 
 
 def split_of(seed: int) -> str:
@@ -88,6 +93,22 @@ def photo_severity(seed: int, n_rhythms: int = len(RHYTHMS)) -> int:
     return 1 + (seed // n_rhythms) % 3
 
 
+QTC_BAND_CYCLE = ("normal", "normal", "normal", "borderline", "borderline", "prolonged", "prolonged")
+
+
+def qtc_band_for(seed: int) -> str:
+    """seed % 7 (coprime with 9 rhythms, 11 variants, 5 noise types): 3:2:2 normal/borderline/prolonged."""
+    return QTC_BAND_CYCLE[seed % 7]
+
+
+def blank_for(seed: int) -> bool:
+    return seed % 50 == 25
+
+
+def unreadable_for(seed: int) -> bool:
+    return seed % 25 == 12
+
+
 def variant_for(seed: int, n_rhythms: int = len(RHYTHMS)) -> str:
     """seed % 11 (rhythm is seed % 9). 9 and 11 are coprime, so every rhythm meets
     every variant within 99 seeds, and even a small run covers all variants."""
@@ -133,94 +154,93 @@ def agreement_table(reg: list, key) -> list[str]:
     return lines
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=30)
-    ap.add_argument("--start", type=int, default=0)
-    ap.add_argument("--out", default="data/v1")
-    ap.add_argument("--rhythms", default="all",
-                    help="comma list of rhythm families, or 'all' (" + ",".join(RHYTHMS) + ")")
-    a = ap.parse_args()
-    rhythms = RHYTHMS if a.rhythms == "all" else tuple(a.rhythms.split(","))
-    bad = [r for r in rhythms if r not in RHYTHMS]
-    if bad:
-        raise SystemExit(f"unknown rhythm(s): {bad}")
-    out = Path(a.out)
-    (out / "images").mkdir(parents=True, exist_ok=True)
-    reg, qs = [], []
-    for seed in range(a.start, a.start + a.n):
-        ecg_id = f"ecg_{seed:06d}"
-        p, t, sig, beats, tr = generate(seed, rhythm=rhythm_for(seed, rhythms))
-        ref = {k: tr[k] for k in PARAMS}
-        common = {
-            "ecg_id": ecg_id, "seed": seed, "param_seed": p.seed, "split": split_of(seed),
-            "generator_version": GENERATOR_VERSION, "renderer_version": RENDERER_VERSION,
-            "pixel_version": PIXEL_VERSION,
-            "signal": {"rhythm": p.rhythm, "axis_deg": _r(p.axis_deg, 4), "rhythm_params": rhythm_params(p),
-                       "tries": tr["tries"], "rejections": tr["rejections"]},
-            "truth": {k: _r(v) for k, v in tr.items() if k != "tries" and (v is None or isinstance(v, (int, float)))},
-            "scopes": tr["scopes"],
-            "beats": _round_tree(tr["beats"], 4),
-        }
-        base_id = f"{ecg_id}_base"
-        vname = variant_for(seed, len(rhythms))
-        ntype, nsev = noise_for(seed)
-        noise, nmeta = make_noise(t, ntype, nsev, seed)
-        nmeta["snr_db"] = snr_db(sig, noise)
-        nname = f"noise_{ntype}_s{nsev}"
-        base_adj = None
-        for variant, settings in (("base", {}), (vname, dict(VARIANTS[vname])), (nname, {})):
-            image_id = f"{ecg_id}_{variant}"
-            is_noise = variant == nname
-            ann = None
-            if "annotation" in settings:
-                ann = machine_annotation(seed, tr, settings.pop("annotation"))
-                settings["annotation"] = ann["text"]
-            img = out / "images" / f"{image_id}.png"
-            meta = render(t, sig + noise if is_noise else sig, img, **settings)
-            try:
-                pix, err = measure(str(img)), None
-            except Exception as e:  # digitisation failure is recorded, not hidden
-                pix, err = None, repr(e)
-            adj = adjudicate(tr, pix, err, meta, nmeta if is_noise else None)
-            if variant == "base":
-                base_adj = adj
-            reg.append({
-                "image_id": image_id, "variant": variant, "twin_image_id": None if variant == "base" else base_id,
-                **common, "image": str(img.relative_to(out)), "render": meta,
-                "machine_annotation": None if ann is None else {k: v for k, v in ann.items() if k != "text"},
-                "noise": nmeta if is_noise else None,
-                "noise_version": NOISE_VERSION,
-                "degradation": None,
-                "pixel": None if pix is None else _round_tree(pix, 4),
-                "adjudication": adj,
-            })
-            qs += make_questions(image_id, ecg_id, ref, adj, variant, None if variant == "base" else base_id,
-                                 verified_by=base_adj if is_noise else None)
-            if variant == "base":
-                base_img, base_meta, base_rec = img, meta, reg[-1]
-
-        # photo of the base printout (image degradation)
-        psev = photo_severity(seed, len(rhythms))
-        image_id = f"{ecg_id}_photo_s{psev}"
-        pimg = out / "images" / f"{image_id}.jpg"
-        dmeta = degrade(str(base_img), str(pimg), psev, seed)
-        rect = {"homography": dmeta["homography"], "clean_size": dmeta["clean_size"]}
+def _generate_banded(seed, rhythm):
+    """Target band for this seed; fall back to the next lower band if infeasible (e.g. tachy)."""
+    band = qtc_band_for(seed)
+    for b in BAND_ORDER[:BAND_ORDER.index(band) + 1][::-1]:
         try:
-            pix, err = measure(str(pimg), rect), None
-        except Exception as e:
-            pix, err = None, repr(e)
-        adj = adjudicate(tr, pix, err, base_meta, None, dmeta)
-        reg.append({**{k: v for k, v in base_rec.items() if k not in ("pixel", "adjudication")},
-                    "image_id": image_id, "variant": f"photo_s{psev}", "twin_image_id": base_id,
-                    "image": str(pimg.relative_to(out)), "degradation": dmeta, "degrader_version": DEGRADER_VERSION,
-                    "pixel": None if pix is None else _round_tree(pix, 4), "adjudication": adj})
-        qs += make_questions(image_id, ecg_id, ref, adj, f"photo_s{psev}", base_id, verified_by=base_adj)
-    (out / "registry.jsonl").write_text("\n".join(json.dumps(r) for r in reg) + "\n")
-    (out / "questions.jsonl").write_text("\n".join(json.dumps(q) for q in qs) + "\n")
+            return generate(seed, rhythm=rhythm, qtc_band=b), band, b
+        except RuntimeError:
+            continue
+    raise RuntimeError(f"no plausible ECG for seed {seed}")
 
-    print(f"{a.n} ECGs, {len(reg)} images, {len(qs)} questions")
-    clean = [r for r in reg if not r["noise"] and not r["degradation"]]
+
+def _measured(img, rect=None):
+    try:
+        return measure(str(img), rect), None
+    except Exception as e:  # digitisation failure is recorded, not hidden
+        return None, repr(e)
+
+
+def process_seed(seed: int, out: str, rhythms: tuple) -> list[dict]:
+    """All images and registry rows of one ECG (run in a worker process)."""
+    out = Path(out)
+    ecg_id = f"ecg_{seed:06d}"
+    (p, t, sig, beats, tr), band_target, band_used = _generate_banded(seed, rhythm_for(seed, rhythms))
+    common = {
+        "ecg_id": ecg_id, "seed": seed, "param_seed": p.seed, "split": split_of(seed),
+        "generator_version": GENERATOR_VERSION, "renderer_version": RENDERER_VERSION,
+        "pixel_version": PIXEL_VERSION, "noise_version": NOISE_VERSION, "degrader_version": DEGRADER_VERSION,
+        "signal": {"rhythm": p.rhythm, "axis_deg": _r(p.axis_deg, 4), "rhythm_params": rhythm_params(p),
+                   "qtc_band_target": band_target, "qtc_band_drawn": band_used,
+                   "qtc_band": qtc_band_of(tr["qtc_f_ms"]),
+                   "tries": tr["tries"], "rejections": tr["rejections"]},
+        "truth": {k: _r(v) for k, v in tr.items() if k != "tries" and (v is None or isinstance(v, (int, float)))},
+        "scopes": tr["scopes"],
+        "beats": _round_tree(tr["beats"], 4),
+        "machine_annotation": None, "noise": None, "degradation": None,
+    }
+    base_id = f"{ecg_id}_base"
+    rows = []
+
+    def add(variant, img, meta, pix, err, **kw):
+        adj = adjudicate(tr, pix, err, meta, kw.get("noise"), kw.get("degradation"))
+        rows.append({"image_id": f"{ecg_id}_{variant}", "variant": variant,
+                     "twin_image_id": None if variant == "base" else base_id,
+                     **common, **kw, "image": str(Path(img).relative_to(out)), "render": meta,
+                     "pixel": None if pix is None else _round_tree(pix, 4), "adjudication": adj})
+
+    # base and print variant
+    vname = variant_for(seed, len(rhythms))
+    for variant, settings in (("base", {}), (vname, dict(VARIANTS[vname]))):
+        ann = None
+        if "annotation" in settings:
+            ann = machine_annotation(seed, tr, settings.pop("annotation"))
+            settings["annotation"] = ann["text"]
+        img = out / "images" / f"{ecg_id}_{variant}.png"
+        meta = render(t, sig, img, **settings)
+        if variant == "base":
+            base_img, base_meta = img, meta
+        add(variant, img, meta, *_measured(img),
+            machine_annotation=None if ann is None else {k: v for k, v in ann.items() if k != "text"})
+
+    # signal noise (base print settings)
+    ntype, nsev = noise_for(seed)
+    noise, nmeta = make_noise(t, ntype, nsev, seed)
+    nmeta["snr_db"] = snr_db(sig, noise)
+    img = out / "images" / f"{ecg_id}_noise_{ntype}_s{nsev}.png"
+    meta = render(t, sig + noise, img)
+    add(f"noise_{ntype}_s{nsev}", img, meta, *_measured(img), noise=nmeta)
+
+    # photo of the base printout; plus the unreadable photo control
+    sevs = [photo_severity(seed, len(rhythms))] + ([4] if unreadable_for(seed) else [])
+    for sev in sevs:
+        img = out / "images" / f"{ecg_id}_photo_s{sev}.jpg"
+        dmeta = degrade(str(base_img), str(img), sev, seed)
+        rect = {"homography": dmeta["homography"], "clean_size": dmeta["clean_size"]}
+        add(f"photo_s{sev}", img, base_meta, *_measured(img, rect), degradation=dmeta)
+
+    # blank grid control
+    if blank_for(seed):
+        img = out / "images" / f"{ecg_id}_blank.png"
+        meta = render(t, sig, img, traces=False)
+        add("blank", img, meta, *_measured(img))
+    return rows
+
+
+def print_tables(reg, qs, n):
+    print(f"{n} ECGs, {len(reg)} images, {len(qs)} questions")
+    clean = [r for r in reg if not r["noise"] and not r["degradation"] and r["variant"] != "blank"]
     print("By rhythm (clean images: base + print variants):")
     print("\n".join(agreement_table(clean, lambda r: r["signal"]["rhythm"])))
     print("By variant (all rhythms):           " + " | ".join(f"{k[:7]:>6s}" for k in PARAMS))
@@ -230,10 +250,45 @@ def main():
                                  lambda r: f'{r["noise"]["type"]} s{r["noise"]["severity"]}')))
     print("Photos, pixel after undoing the stored geometry (else clean-twin verification):")
     print("\n".join(agreement_table([r for r in reg if r["degradation"]], lambda r: r["variant"])))
-    for kind in ("noise_", "photo_"):
-        sel = [q for q in qs if q["variant"].startswith(kind)]
-        print(f"Questions on {kind[:-1]} images: {len(sel)} "
-              f"({sum(q['verified_on'] == 'image' for q in sel)} verified on the image itself, rest on the clean twin)")
+    by_tier = {}
+    for q in qs:
+        by_tier.setdefault(q["tier"], []).append(q)
+    print("Questions by tier:  n | abstain_expected | abstain_ok | prior_solvable | verified on twin")
+    for tier in sorted(by_tier):
+        g = by_tier[tier]
+        print(f"  {tier}  {len(g):6d} | {sum(q['abstain_expected'] for q in g):6d} | {sum(q['abstain_ok'] for q in g):5d} | "
+              f"{100 * sum(q['prior_solvable'] for q in g) / len(g):5.1f}% | {sum(q['verified_on'] == 'clean_twin' for q in g):6d}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, default=30)
+    ap.add_argument("--start", type=int, default=0)
+    ap.add_argument("--out", default="data/sample")
+    ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--rhythms", default="all",
+                    help="comma list of rhythm families, or 'all' (" + ",".join(RHYTHMS) + ")")
+    a = ap.parse_args()
+    rhythms = RHYTHMS if a.rhythms == "all" else tuple(a.rhythms.split(","))
+    bad = [r for r in rhythms if r not in RHYTHMS]
+    if bad:
+        raise SystemExit(f"unknown rhythm(s): {bad}")
+    out = Path(a.out)
+    (out / "images").mkdir(parents=True, exist_ok=True)
+    seeds = list(range(a.start, a.start + a.n))
+    if a.workers > 1:
+        os.environ.setdefault("OMP_NUM_THREADS", "1")
+        with ProcessPoolExecutor(a.workers) as ex:
+            parts = list(ex.map(process_seed, seeds, [str(out)] * len(seeds), [rhythms] * len(seeds), chunksize=4))
+    else:
+        parts = [process_seed(s, str(out), rhythms) for s in seeds]
+    reg = [r for rows in parts for r in rows]
+    qs = build_questions(reg)
+    (out / "registry.jsonl").write_text("\n".join(json.dumps(r) for r in reg) + "\n")
+    (out / "questions.jsonl").write_text("\n".join(json.dumps(q) for q in qs) + "\n")
+    write_controls(out, reg, qs)
+    write_manifest(out, reg, qs, a)
+    print_tables(reg, qs, a.n)
 
 
 if __name__ == "__main__":

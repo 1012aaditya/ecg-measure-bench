@@ -3,21 +3,22 @@
 Synthetic 12-lead ECG images with verified interval measurements, for testing whether
 frontier vision models can *measure* an ECG. Innodata Frontier AI Hackathon 2026, Track 2.
 
-Status: **Step 2 done** — 9 rhythm families, print variants (speed, gain, DPI, grid colour, 6x2,
-machine-annotation traps), signal noise, phone-photo degradation, 5 global measurements.
+Status: **Step 3 done** — frozen dataset v1 (1,500 ECGs): 9 rhythms, QTc bands, print variants, signal noise,
+phone photos; question tiers T1-T7, abstention items, prior baseline and control sets.
 
 ## Setup
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pytest -q                                              # 263 tests: coherence, Fridericia, per-beat model, 9 rhythms, print knobs, noise, photos, normaliser
+pytest -q                                              # 275 tests: coherence, rhythms, print knobs, noise, photos, question factory, scoring
 ```
 
 ## Generate and verify
 
 ```bash
-python -m scripts.generate --n 30 --out data/v1      # all 9 rhythms; --rhythms normal_sinus for Step 1 style
+python -m scripts.generate --n 30 --out data/sample --workers 8    # small tracked sample
+python -m scripts.generate --n 1500 --out data/v1 --workers 8      # frozen dataset v1 (~40 min; images not in git)
 ```
 
 For each ECG this samples parameters, synthesises 12 coherent leads, renders the paper
@@ -26,9 +27,18 @@ verified after undoing its stored geometry or else on the clean base; a signal-n
 noise, electrode motion or a mix at severity 1-3, verified on the clean base; and one variant: 50 mm/s, 5 or 20 mm/mV, 150/200 dpi, green/blue/gray
 grid, 6x2 layout, or a printed machine measurement line that is correct or a trap),
 re-measures every image with the pixel pipeline, and adjudicates math vs pixel truth per
-parameter. Only agreed measurements become questions.
-Outputs: `data/v1/images/`, `registry.jsonl` (one row per image: truth, settings, pixel
-values, adjudication, split, clean twin), `questions.jsonl`.
+parameter. Only verified measurements become questions.
+
+Questions (`core/questions/factory.py`): T1 scale reading (speed, gain), T2 rate, T3 PR/QRS/QT,
+T4 QTc, T5 counting (QRS complexes, PVCs), T6 yes/no clinical thresholds (QTc > 470 / >= 500,
+PR > 200, QRS >= 120, HR < 60 / > 100), T7 traps (a wrongly printed machine value). QTc is
+drawn in normal / borderline / prolonged bands. Abstention items: PR without P waves (AF) or
+varying (Mobitz I), blank-grid images, unreadable photos; ambiguous boundaries allow
+abstaining. Every question carries `prior_guess` / `prior_solvable` (does the "normal ECG"
+answer already score?). Control sets for blind (no image) and shuffled-image checks are
+written to `controls/`.
+Outputs: `images/`, `registry.jsonl` (one row per image: truth, settings, pixel values,
+adjudication, split, clean twin), `questions.jsonl`, `controls/`, `MANIFEST.json`.
 
 ## Evaluate (uses your API key)
 
@@ -36,9 +46,7 @@ values, adjudication, split, clean twin), `questions.jsonl`.
 export ANTHROPIC_API_KEY=sk-ant-...                    # Windows PowerShell: $env:ANTHROPIC_API_KEY="..."
 # 1) smoke test: 10 questions, cheapest model
 python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --limit 10 --budget 1
-# 2) full public split, three models
-python -m scripts.evaluate --data data/v1 --budget 15 \
-  --models anthropic/claude-haiku-5-5,anthropic/claude-sonnet-5-5,anthropic/claude-opus-5-5
+# 2) leaderboard: on a stratified core subset (Step 5); v1 has far more questions than the budget covers
 ```
 
 Each run writes `data/v1/runs/EXP-*/manifest.json`, `responses.jsonl` (raw reply,

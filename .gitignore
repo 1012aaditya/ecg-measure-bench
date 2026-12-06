@@ -4,3 +4,7 @@ data/*/cache/
 data/*/runs/
 *.pyc
 .DS_Store
+# Frozen datasets (data/v1, ...): only the manifest is tracked; images, registry,
+# questions and controls are published separately (e.g. Hugging Face).
+data/v*/*
+!data/v*/MANIFEST.json

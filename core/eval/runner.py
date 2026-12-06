@@ -7,14 +7,14 @@ import json
 import time
 from pathlib import Path
 
-PROMPT_VERSION = "v2"  # v2: layout-neutral (3x4 and 6x2 printouts)
+PROMPT_VERSION = "v3"  # v3: yes/no answers; v2: layout-neutral (3x4 and 6x2 printouts)
 PRIMARY_PROMPT = """You are shown a standard 12-lead ECG printout with a lead II rhythm strip.
 Read the paper speed and gain from the image itself.
 
 Task: {question}
 
 You may reason briefly first. Then end your reply with exactly one JSON object on its own line:
-{{"value": <number or null>, "unit": "{unit}", "measurable": <true|false>, "confidence": <0-100>}}
+{{"value": <number, true/false for yes/no questions, or null>, "unit": "{unit}", "measurable": <true|false>, "confidence": <0-100>}}
 Use "measurable": false and "value": null if the image does not allow a reliable measurement."""
 
 

@@ -107,7 +107,38 @@ If this file and the doc disagree, **this file wins** (it reflects what was actu
   HR / PR / QRS / QT): s1 89/88/89/86% (calibration 64/72), s2 83/47/54/65%, s3 0% (100 dpi +
   blur 2 px + curl: pulses/grid unreadable). 942 photo questions, 490 verified on the photo
   itself, 452 on the clean twin. Noise results as in 2d (pixel v5 moved them by a few points).
-- 263 tests pass (`pytest -q`).
+- Step 3 DONE: benchmark factory (`core/questions/factory.py` v1), task validity and the
+  frozen dataset. QTc bands (generator v4, own seed [seed, 61]): normal / borderline /
+  prolonged by seed % 7 (3:2:2), band targets +15 ms over the truth band, QT up to 65% of RR
+  when banded, fallback to a lower band when infeasible (tachy); label from truth QTcF
+  (<440 / 440-480 / >=480). Without a band the generator equals v3 (fixture still passes).
+  Tiers: T1 speed + gain (base + print variants, calibration read must agree); T2-T4 as
+  before on all images; T5 QRS and PVC counts on the strip (base; pixel count must match;
+  skipped if a QRS sits within 9.8-10.1 s); T6 yes/no QTc>470, QTc>=500, PR>200, QRS>=120,
+  HR<60, HR>100 (base; skipped within the adjudication tolerance of the cut-off); T7 = the
+  wrongly printed field on ann_trap images (records printed vs true). Abstention:
+  abstain_expected for PR in AF / Mobitz I (base), blank-grid images (seed % 50 == 25) and
+  unreadable photos (degrader s4: 50 dpi, blur 4 px; seed % 25 == 12; needs_audit);
+  abstain_ok for base ambiguous_boundary items. Prior baseline: every question has
+  prior_guess ("normal ECG": HR 75, PR 160, QRS 90, QT 400, QTc 420, 25 mm/s, 10 mm/mV,
+  12 QRS, 0 PVC, "no") and prior_solvable; report accuracy on prior_solvable == False too.
+  Controls for Step 5 in `controls/`: no_image (200, stratified by tier) and shuffled_image
+  (200 numeric pairs whose answers differ by > 2x tolerance), public_test split. Scoring:
+  `score_question` (exact for counts/speed/gain/yes-no; abstention items correct only if
+  abstained; abstain_ok abstentions excused). Normaliser v2 (yes/no, counts), prompt v3.
+  Pixel v5.2: T search to 0.80 s / start within 0.35 s (long QT at slow rates).
+  Storage: `data/sample` (30 ECGs, 122 images, 917 questions) is tracked; `data/v*/` is
+  gitignored except MANIFEST.json (versions, counts, sha256 of registry, questions,
+  controls and of all image hashes). `generate.py --workers 8` (process pool).
+  data/v1 (frozen, 2.0 GB, images not in git): 1,500 ECGs (1050 public_test / 225
+  private_test / 225 dev), 6,090 images, 44,745 questions (T1 5,992 / T2 6,050 / T3 17,046 /
+  T4 5,996 / T5 1,906 / T6 7,620 / T7 135); QTc bands 782 / 382 / 336; 783 abstain_expected,
+  40 abstain_ok; verified on image 37,642, clean twin 6,320. Clean agreement: every rhythm
+  and print variant >= 88.9% per parameter (lowest AF QTc), calibration 2,996/3,000.
+  Prior-solvable: T1 93%, T2 20%, T3 55%, T4 57%, T5 51%, T6 84%, T7 53%.
+  44,745 questions is far beyond the $100 budget: the leaderboard uses a stratified core
+  subset (Step 5).
+- 275 tests pass (`pytest -q`).
 - Eval runner written but **not yet run against a real API** (needs ANTHROPIC_API_KEY).
 
 ## Commands
@@ -115,7 +146,9 @@ If this file and the doc disagree, **this file wins** (it reflects what was actu
 ```bash
 pip install -r requirements.txt
 pytest -q
-python -m scripts.generate --n 30 --out data/v1
+python -m scripts.generate --n 30 --out data/sample --workers 8           # tracked sample
+python -m scripts.generate --n 1500 --out data/v1 --workers 8             # frozen dataset (~40 min)
+python -m scripts.build_questions --data data/v1                          # rebuild questions/controls/manifest only
 python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --limit 10 --budget 1
 ```
 
@@ -146,11 +179,16 @@ python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --
 | `core/render/paper.py` | Renderer, knobs, annotations + `LAYOUTS` templates and pulse/label conventions (the only things pixel code may import from rendering) |
 | `core/verify/pixel.py` | Pixel truth: grid -> calibration -> trace -> signal -> delineation -> measures |
 | `core/verify/adjudicate.py` | Per-parameter gate using `configs/tolerances.yaml` |
-| `core/questions/templates.py` | Question templates (only adjudicated-agree params become questions) |
+| `core/signal/noise.py` | Electrode-level signal noise (wander, hum, EMG, motion, mixed), SNR |
+| `core/render/degrade.py` | Phone-photo degradation s1-s3 (+ s4 unreadable), stored homography, `rectify` |
+| `core/questions/templates.py` | T2-T4 numeric question templates |
+| `core/questions/factory.py` | Registry -> questions T1-T7, verification gates, abstention items, prior baseline |
+| `core/questions/validity.py` | Control sets (no-image, shuffled-image) and `MANIFEST.json` |
 | `core/eval/runner.py` | LiteLLM call, single primary prompt, disk cache |
 | `core/eval/normalize.py` | Raw reply -> value (units, ranges, abstain, refuse, unparseable) |
 | `core/eval/score.py` | Tolerance scoring, seed-clustered bootstrap CI |
-| `scripts/generate.py` | Generate + render base and variant + verify + questions -> `registry.jsonl`, `questions.jsonl` (one row per image) |
+| `scripts/generate.py` | Per-seed workers: generate, render 4 images (+ controls), verify -> registry; then questions, controls, manifest |
+| `scripts/build_questions.py` | Rebuild questions, controls and manifest from a registry |
 | `scripts/evaluate.py` | Run models, write `runs/EXP-*/manifest.json`, `responses.jsonl`, `report.md` |
 
 ## Non-negotiable decisions
@@ -227,9 +265,9 @@ python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --
   If digitisation fails on heavy photos, verify on the clean twin and reuse its truth.
 - Adjudication causes for rendering (clipping, lead overlap) vs digitisation (done).
 
-**Step 3 — benchmark factory**: tiers T1-T7 (scale reading, rate, intervals, QTc, counting,
-thresholds, traps), task validity (blind-model check, prior-baseline check, shuffled-image
-check), abstention labels (unreadable, blank grid), ~1,500 ECGs, freeze dataset v1.
+**Step 3 — benchmark factory (DONE, see status)**: tiers T1-T7 (scale reading, rate, intervals,
+QTc, counting, thresholds, traps), task validity (blind-model check, prior-baseline check,
+shuffled-image check), abstention labels (unreadable, blank grid), ~1,500 ECGs, freeze dataset v1.
 
 **Step 4 — human audit** (parallel): >= 2 blind reviewers, ~150 stratified images;
 interpretability labels + caliper measurements; kappa / ICC. Export a review sheet.

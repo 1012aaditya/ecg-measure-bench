@@ -19,7 +19,7 @@ import numpy as np
 
 from core.eval.runner import call_model, image_hash, PROMPT_VERSION
 from core.eval.normalize import normalize, RULES_VERSION
-from core.eval.score import score_item, clustered_ci
+from core.eval.score import score_question, clustered_ci
 
 
 def git_commit():
@@ -85,10 +85,12 @@ def main():
             for q, img, resp in ex.map(job, qs):
                 spent += resp.get("cost_usd") or 0
                 norm = normalize(resp.get("raw"), q["unit"])
-                sc = score_item(q["param"], q["answer"], norm)
+                sc = score_question(q, norm)
                 rows.append({"model": model, "qid": q["qid"], "ecg_id": q["ecg_id"], "image_id": q["image_id"],
-                             "variant": q["variant"], "seed": reg[q["image_id"]]["seed"],
+                             "variant": q["variant"], "seed": reg[q["image_id"]]["seed"], "tier": q["tier"],
                              "param": q["param"], "truth": q["answer"], "image_hash": image_hash(img),
+                             "abstain_expected": q.get("abstain_expected", False),
+                             "prior_solvable": q.get("prior_solvable"),
                              "norm": norm, **sc, "raw": resp.get("raw"), "cost_usd": resp.get("cost_usd")})
                 if spent > a.budget:
                     print(f"Budget {a.budget} USD reached, stopping.")
@@ -98,22 +100,28 @@ def main():
 
     (run_dir / "responses.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
 
-    # Report: per model, per measurement, seed-clustered CI
+    # Report: per model, per tier and measurement (abstention items separately),
+    # seed-clustered CI; excused abstentions (ambiguous boundary) are left out of accuracy.
     lines = [f"# {exp_id}  ({len(qs)} questions, spent ${spent:.2f})", "",
-             "| Model | Measure | n | Accuracy (95% CI) | MAE | Signed bias | Non-answers |",
-             "| --- | --- | --- | --- | --- | --- | --- |"]
+             "| Model | Tier | Measure | n | Accuracy (95% CI) | Acc. not prior-solvable | MAE | Signed bias | Non-answers |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for model in models:
-        for param in ["hr_bpm", "pr_ms", "qrs_ms", "qt_ms", "qtc_f_ms"]:
-            rs = [r for r in rows if r["model"] == model and r["param"] == param]
+        keys = sorted({(r["tier"], r["param"], r["abstain_expected"]) for r in rows if r["model"] == model})
+        for tier, param, abst in keys:
+            rs = [r for r in rows if r["model"] == model and r["tier"] == tier and r["param"] == param
+                  and r["abstain_expected"] == abst and not r.get("excused")]
             if not rs:
                 continue
             acc = np.array([r["correct"] for r in rs], float)
             m, lo, hi = clustered_ci(acc, np.array([r["seed"] for r in rs]))
+            hard = [r["correct"] for r in rs if r.get("prior_solvable") is False]
+            hard_s = f"{100 * np.mean(hard):.0f}% (n={len(hard)})" if hard else "-"
             ans = [r for r in rs if r["abs_err"] is not None]
             mae = np.mean([r["abs_err"] for r in ans]) if ans else float("nan")
             bias = np.mean([r["signed_err"] for r in ans]) if ans else float("nan")
-            lines.append(f"| {model} | {param} | {len(rs)} | {m*100:.0f}% ({lo*100:.0f}-{hi*100:.0f}) | "
-                         f"{mae:.1f} | {bias:+.1f} | {len(rs)-len(ans)} |")
+            name = f"{param} (abstain expected)" if abst else param
+            lines.append(f"| {model} | {tier} | {name} | {len(rs)} | {m*100:.0f}% ({lo*100:.0f}-{hi*100:.0f}) | "
+                         f"{hard_s} | {mae:.1f} | {bias:+.1f} | {len(rs)-len(ans)} |")
     report = "\n".join(lines)
     (run_dir / "report.md").write_text(report + "\n")
     print(report)

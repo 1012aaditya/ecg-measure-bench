@@ -21,6 +21,26 @@ def score_item(param: str, truth: float, norm: dict) -> dict:
             "signed_err": err, "status": "answered"}
 
 
+def score_question(q: dict, norm: dict) -> dict:
+    """Score one normalised reply against a question (any tier).
+
+    abstain_expected: correct only if the model abstained (any value is wrong).
+    abstain_ok:       abstaining is 'excused' (excluded from accuracy, reported separately).
+    yes/no:           exact; counts, speed, gain: exact; intervals and rate: tolerance.
+    """
+    st = norm["status"]
+    base = {"status": st, "abs_err": None, "signed_err": None, "excused": False}
+    if q.get("abstain_expected"):
+        return {**base, "correct": st == "abstained"}
+    if st == "abstained" and q.get("abstain_ok"):
+        return {**base, "correct": False, "excused": True}
+    if st != "answered":
+        return {**base, "correct": False}
+    if q.get("answer_type") == "bool":
+        return {**base, "correct": norm["value"] is q["answer"]}
+    return {**base, **score_item(q["param"], q["answer"], norm)}
+
+
 def clustered_ci(values: np.ndarray, clusters: np.ndarray, n_boot=2000, seed=0):
     """Bootstrap the mean by resampling whole ECGs (clusters)."""
     rng = np.random.default_rng(seed)

@@ -20,7 +20,8 @@ from PIL import Image
 from core.render.paper import LAYOUTS, n_rows, LABEL_ZONE_MM, PULSE_MS, PULSE_GAP_MM, RHYTHM_LEAD, DURATION_S
 from core.signal.model import LEADS, BOUNDARY_FRAC, MIN_AMP, VISIBLE
 
-PIXEL_VERSION = "v5"  # v5: illumination flattening; optional rectification of degraded photos
+PIXEL_VERSION = "v5.2"  # v5.2: T window 0.80 s / start 0.35 s for long QT  # v5.1: adds n_qrs_all / n_pvc_all; measurements unchanged
+# v5  # v5: illumination flattening; optional rectification of degraded photos
 # v4: noise conditioning (mains notch, adaptive low-pass, isoelectric baseline)
 # v3: any grid colour/DPI, pulse-based layout + calibration, trace tracking
 # v2: hump-based P/T windows, PVC exclusion, peak-based beats
@@ -420,6 +421,8 @@ def _humps(w, level, merge_s=0.030):
 
 
 HUMP_FRAC = 0.25          # a hump is where |v| >= 25% of the window's max
+T_WINDOW_S = 0.80         # T search ends this long after the R (long QT at slow rates)
+T_START_MAX_S = 0.35      # T hump must start within this of the QRS offset (and < half the RR)
 # QRS boundaries bridge sub-threshold gaps inside the complex (initial q blip, R->S
 # transition), matching the truth's envelope rule. The generator keeps >= 30 ms of
 # ST segment, so the bridge cannot reach the T wave.
@@ -451,14 +454,14 @@ def delineate_t(t, v, anchor, q, next_anchor):
         return int(round((x - t[0]) * FS))
     s0 = q["off_i"] + int(0.02 * FS)
     rr = (next_anchor - anchor) if next_anchor is not None else 1.0
-    end_t = anchor + 0.70 if next_anchor is None else min(anchor + 0.70, next_anchor - 0.10)
+    end_t = anchor + T_WINDOW_S if next_anchor is None else min(anchor + T_WINDOW_S, next_anchor - 0.10)
     s1 = min(idx(end_t), v.size - 1)
     if s1 - s0 < 20:
         return None
     w = np.abs(v[s0:s1])
     if w.max() < MIN_AMP["T"]:
         return None
-    start_limit = min(0.25, 0.5 * rr - 0.05) * FS
+    start_limit = min(T_START_MAX_S, 0.5 * rr - 0.05) * FS
     for h0, h1 in _humps(w, HUMP_FRAC * w.max()):
         if h0 > start_limit:
             break
@@ -511,7 +514,7 @@ def delineate_lead(t, v, anchors, is_pvc):
     for k, q in qs.items():
         if not q or not q["visible"] or is_pvc[k]:
             continue
-        if anchors[k] + 0.70 > t[-1] and (k + 1 >= len(anchors) or anchors[k + 1] > t[-1]):
+        if anchors[k] + T_WINDOW_S > t[-1] and (k + 1 >= len(anchors) or anchors[k + 1] > t[-1]):
             continue  # T may run past the panel edge
         nxt = anchors[k + 1] if k + 1 < len(anchors) else None
         tws[k] = delineate_t(t, v, anchors[k], q, nxt)
@@ -648,6 +651,8 @@ def measure(path: str, rectify: dict | None = None) -> dict:
         "qtc_f_ms": qt / rr ** (1 / 3) * 1000,
         "n_qrs_strip": int(vis.size),
         "n_pvc_strip": int(sum(p for a, p in zip(anchors, is_pvc) if VISIBLE[0] <= a <= VISIBLE[1])),
+        "n_qrs_all": int(len(anchors)),          # every QRS found on the 10 s strip
+        "n_pvc_all": int(sum(is_pvc)),
         "leads_used": {g: len(collect(g, k)) for g, k in (("P", "on"), ("QRS", "on"), ("T", "off"))},
         "traces_lowpassed": n_lowpassed,
         "baseline_wander": bool(wander),

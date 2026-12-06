@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 
-RULES_VERSION = "v1"
+RULES_VERSION = "v2"  # v2: yes/no and count answers
 
 
 def _last_json(text: str):
@@ -26,6 +26,24 @@ def _to_unit(val, unit_given: str, unit_wanted: str):
     return val, None
 
 
+YES = ("yes", "true", "y")
+NO = ("no", "false", "n")
+
+
+def _to_bool(v):
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)) and v in (0, 1):
+        return bool(v)
+    if isinstance(v, str):
+        w = v.strip().lower().rstrip(".")
+        if w in YES:
+            return True
+        if w in NO:
+            return False
+    return None
+
+
 def normalize(raw: str, unit_wanted: str) -> dict:
     j = _last_json(raw)
     if j is None:
@@ -38,6 +56,11 @@ def normalize(raw: str, unit_wanted: str) -> dict:
     v = j.get("value")
     if measurable is False or v is None:
         return {"status": "abstained", "value": None, "confidence": conf, "rule": "measurable=false"}
+    if unit_wanted == "yes/no":
+        b = _to_bool(v)
+        if b is None:
+            return {"status": "unparseable", "value": None, "rule": "not yes/no"}
+        return {"status": "answered", "value": b, "confidence": conf, "rule": None}
     if isinstance(v, str):
         nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", v)]  # intervals are never negative
         if not nums:
@@ -46,4 +69,8 @@ def normalize(raw: str, unit_wanted: str) -> dict:
     else:
         v, rule = float(v), None
     v, conv = _to_unit(v, j.get("unit"), unit_wanted)
+    if unit_wanted == "count":
+        if abs(v - round(v)) > 1e-9:
+            return {"status": "answered", "value": v, "confidence": conf, "rule": "non-integer count"}
+        v = int(round(v))
     return {"status": "answered", "value": v, "confidence": conf, "rule": conv or rule}

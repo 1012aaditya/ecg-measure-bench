@@ -1,0 +1,107 @@
+{
+  "dataset": "v1",
+  "created_at": "2026-12-06T12:01:44+05:30",
+  "git_commit": "36d491c",
+  "git_dirty": true,
+  "args": {
+    "n": 1500,
+    "start": 0,
+    "out": "data/v1",
+    "workers": 8,
+    "rhythms": "all"
+  },
+  "versions": {
+    "generator_version": "v4",
+    "renderer_version": "v3.1",
+    "pixel_version": "v5.2",
+    "noise_version": "v1",
+    "degrader_version": "v1.1",
+    "factory_version": "v1"
+  },
+  "counts": {
+    "ecgs": 1500,
+    "images": 6090,
+    "questions": 44745,
+    "by_split_ecgs": {
+      "public_test": 1050,
+      "private_test": 225,
+      "dev": 225
+    },
+    "by_split_questions": {
+      "public_test": 31296,
+      "private_test": 6808,
+      "dev": 6641
+    },
+    "by_rhythm_ecgs": {
+      "normal_sinus": 167,
+      "sinus_brady": 167,
+      "sinus_tachy": 167,
+      "sinus_arrhythmia": 167,
+      "af": 167,
+      "pvc": 167,
+      "avb1": 166,
+      "mobitz1": 166,
+      "bbb": 166
+    },
+    "by_qtc_band_ecgs": {
+      "normal": 782,
+      "borderline": 382,
+      "prolonged": 336
+    },
+    "by_variant_images": {
+      "base": 1500,
+      "speed50": 137,
+      "noise_wander": 300,
+      "photo": 1560,
+      "gain5": 137,
+      "noise_hum": 300,
+      "gain20": 137,
+      "noise_emg": 300,
+      "dpi150": 137,
+      "noise_motion": 300,
+      "dpi200": 136,
+      "noise_mixed": 300,
+      "grid_green": 136,
+      "grid_blue": 136,
+      "grid_gray": 136,
+      "layout_6x2": 136,
+      "ann_correct": 136,
+      "ann_trap": 136,
+      "blank": 30
+    },
+    "by_tier_questions": {
+      "T1": 5992,
+      "T2": 6050,
+      "T3": 17046,
+      "T4": 5996,
+      "T5": 1906,
+      "T6": 7620,
+      "T7": 135
+    },
+    "abstain_expected": 783,
+    "abstain_ok": 40,
+    "verified_on": {
+      "image": 37642,
+      "clean_twin": 6320,
+      "generator": 333,
+      "construction": 450
+    },
+    "prior_solvable_by_tier": {
+      "T1": 0.932,
+      "T2": 0.196,
+      "T3": 0.552,
+      "T4": 0.565,
+      "T5": 0.511,
+      "T6": 0.838,
+      "T7": 0.533
+    }
+  },
+  "sha256": {
+    "registry.jsonl": "6c321debdf6f1de8f9cb2559fb140a1ee77e15167cdb38acffb1620010460c00",
+    "questions.jsonl": "c258559d51ce062932f3f2198ecc6893ce3e98e54b2bea7494ae266ff7a38bc9",
+    "controls/no_image.jsonl": "76bafb703566ec7fa58d200e2a53a4a79a8e5c45660bd879e7e61e5fe5e46e0c",
+    "controls/shuffled_image.jsonl": "a15ba88280f1aaafd5a46c2c6681431f5bbf7ec66edc514e2e76095dccea9992",
+    "images": "5c4618edd02e862ae58e7ff45b88af56f03ded01e12a23021c864e4e35006573"
+  },
+  "images_bytes": 2110462526
+}

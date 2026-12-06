@@ -17,7 +17,8 @@ import numpy as np
 
 # v2: per-beat model (Beat kinds, per-beat truth, median over normal beats).
 # v3: rhythm families (Step 2b). normal_sinus output is identical to v1.
-GENERATOR_VERSION = "v3"
+# v4: optional QTc bands (normal / borderline / prolonged); without a band output equals v3.
+GENERATOR_VERSION = "v4"
 
 LEADS = ["I", "II", "III", "aVR", "aVL", "aVF", "V1", "V2", "V3", "V4", "V5", "V6"]
 GROUPS = ("P", "QRS", "T")
@@ -140,7 +141,35 @@ def _rr_min_factor(rhythm, extra):
     return 1 - 0.06
 
 
-def sample_params(seed: int, hr_range=(55, 85), rhythm: str = "normal_sinus") -> ECGParams:
+# QTc bands (Step 3): without them QTc never exceeds 460 ms and threshold questions
+# (QTc > 470 / >= 500) would all be "no". Band draws use their own generator, so
+# calls without a band are unchanged. Long QT needs QT up to 65% of the RR.
+# Targets sit ~15 ms above the intended truth band: the truth QT (earliest QRS onset to
+# latest T end, 10% rule) comes out shorter than the target QT.
+QTC_BANDS = {"normal": (0.39, 0.45), "borderline": (0.455, 0.495), "prolonged": (0.495, 0.58)}
+BAND_ORDER = ("normal", "borderline", "prolonged")
+
+
+def qtc_band_of(qtc_ms: float) -> str:
+    """Band label from the truth QTcF: < 440 normal, 440-480 borderline, >= 480 prolonged."""
+    return "normal" if qtc_ms < 440 else ("borderline" if qtc_ms < 480 else "prolonged")
+QT_RR_MAX = 0.60
+QT_RR_MAX_BANDED = 0.65
+
+
+def _qtc_feasible_max(rhythm, hr, pr, extra, qt_rr_max) -> float:
+    """Largest QTc (s) that keeps QT <= qt_rr_max x RR and the T-P gap measurable."""
+    rr = 60.0 / hr
+    rr_min = rr * _rr_min_factor(rhythm, extra)
+    if rhythm == "af":
+        qt_max = qt_rr_max * rr * (1 - extra["rr_cv"])
+    else:
+        qt_max = min(qt_rr_max * rr_min, rr_min - _pr_max(rhythm, pr, extra) - gap_rule(hr) - 0.01)
+    return qt_max / rr ** (1 / 3)
+
+
+def sample_params(seed: int, hr_range=(55, 85), rhythm: str = "normal_sinus",
+                  qtc_band: str | None = None) -> ECGParams:
     """Sample one ECG of a rhythm family.
 
     The base draws are identical in order to Step 1, so "normal_sinus" output
@@ -176,6 +205,16 @@ def sample_params(seed: int, hr_range=(55, 85), rhythm: str = "normal_sinus") ->
         lo = 0.36 if rhythm == "sinus_tachy" else 0.38
         hi = min(0.46, qt_max / rr ** (1 / 3))
         qtc = r2.uniform(lo, max(hi, lo + 0.005))   # infeasible -> rejected by plausible()
+
+    if qtc_band is not None:
+        # band draw, clipped to what this rate/PR allows (the label is re-derived from truth)
+        lo_b, hi_b = QTC_BANDS[qtc_band]
+        hi_f = _qtc_feasible_max(rhythm, hr, pr, extra, QT_RR_MAX_BANDED)
+        r3 = np.random.default_rng([seed, 61])
+        top = min(hi_b, hi_f)
+        qtc = r3.uniform(lo_b, top) if top > lo_b + 0.005 else r3.uniform(lo_b, lo_b + 0.005)
+        extra["qtc_band_target"] = qtc_band
+        extra["qt_rr_max"] = QT_RR_MAX_BANDED
 
     rr = 60.0 / hr
     qt = qtc * rr ** (1 / 3)                 # Fridericia, seconds
@@ -584,8 +623,8 @@ def plausible(p: ECGParams, tr: dict, beats, sig=None) -> tuple[bool, str]:
     for a, b in zip(bt[:-1], bt[1:]):
         rr = b["anchor"] - a["anchor"]
         ga, gb = a["global_rel"], b["global_rel"]
-        if b["kind"] != "pvc" and ga["qt_s"] is not None and ga["qt_s"] > 0.6 * rr:
-            return False, "QT longer than 60% of RR"
+        if b["kind"] != "pvc" and ga["qt_s"] is not None and ga["qt_s"] > p.extra.get("qt_rr_max", QT_RR_MAX) * rr:
+            return False, "QT too long for the RR"
         if ga["t_off"] is not None and gb["p_on"] is not None and ga["t_off"] + gap > rr + gb["p_on"]:
             return False, f"T ends within {gap * 1000:.0f} ms of next P onset"
         if ga["t_off"] is not None and gb["qrs_on"] is not None and ga["t_off"] + 0.040 > rr + gb["qrs_on"]:
@@ -617,14 +656,14 @@ def plausible(p: ECGParams, tr: dict, beats, sig=None) -> tuple[bool, str]:
     return True, "ok"
 
 
-def generate(seed: int, max_tries=50, rhythm: str = "normal_sinus"):
+def generate(seed: int, max_tries=50, rhythm: str = "normal_sinus", qtc_band: str | None = None):
     """Return (params, t, signals, beats, truth) for the first plausible draw.
 
     truth["tries"] / truth["rejections"] record how many draws were rejected and why.
     """
     rejections = {}
     for k in range(max_tries):
-        p = sample_params(seed * 1000 + k, rhythm=rhythm)
+        p = sample_params(seed * 1000 + k, rhythm=rhythm, qtc_band=qtc_band)
         p.seed = seed * 1000 + k
         t, sig, beats = synthesize(p)
         tr = truth(p, beats)

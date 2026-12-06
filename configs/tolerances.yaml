@@ -13,3 +13,8 @@ scoring:
   qrs_ms: {abs: 20}
   qt_ms: {abs: 40}
   qtc_f_ms: {abs: 40}
+  # Step 3 tiers: scale reading and counts must be exact; T6 yes/no are exact by type.
+  paper_speed_mm_s: {abs: 0}
+  gain_mm_mv: {abs: 0}
+  qrs_count: {abs: 0}
+  pvc_count: {abs: 0}
