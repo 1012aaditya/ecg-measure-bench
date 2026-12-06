@@ -43,10 +43,14 @@ adjudication, split, clean twin), `questions.jsonl`, `controls/`, `MANIFEST.json
 ## Evaluate (uses your API key)
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...                    # Windows PowerShell: $env:ANTHROPIC_API_KEY="..."
+# put ANTHROPIC_API_KEY=... in .env (gitignored), or export it in your shell
 # 1) smoke test: 10 questions, cheapest model
 python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --limit 10 --budget 1
-# 2) leaderboard: on a stratified core subset (Step 5); v1 has far more questions than the budget covers
+# 2) leaderboard: every model answers the same stratified core subset of the public split
+python -m scripts.make_core --data data/v1                       # -> data/v1/core_v1.jsonl
+python -m scripts.evaluate --data data/v1 --subset core_v1.jsonl --budget 20 --models anthropic/claude-haiku-5-5
+# 3) results: leaderboard, dangerous failures, robustness, traps, abstention, calibration, paired tests
+python -m scripts.analyze --data data/v1 && python -m scripts.export_dashboard --data data/v1
 ```
 
 Each run writes `data/v1/runs/EXP-*/manifest.json`, `responses.jsonl` (raw reply,

@@ -1,0 +1,25 @@
+Before many common drugs are prescribed, someone has to measure the Q T interval on an E C G. If a vision model reports normal from habit instead of reading the trace, a patient with a dangerously long Q T gets the drug. Existing benchmarks ask for diagnoses. None tests whether a model can measure one.
+
+We generate synthetic twelve lead E C Gs from a 3D model of the heart, so every interval is known exactly. Nine rhythm families, from atrial fibrillation to heart block, with long Q T drawn on purpose.
+
+Each E C G is printed in different ways: paper speed, gain, layout, grid colour, resolution. In the trap version, one printed machine value is deliberately wrong.
+
+Signals get noise, and printouts get photographed like a phone shot. In total: 1,500 E C Gs, 6,090 images and 44,745 questions.
+
+No language model ever writes an answer key. The generator knows the truth, and a classical computer vision pipeline re-measures every image from its pixels. A question exists only if the two agree. Some questions have no measurable answer, to test whether a model knows when to stop.
+
+Here is the prototype at work, with the answers three Claude models actually gave.
+
+No P waves. Haiku 5.5 said can't be measured; Opus 5.5 said can't be measured; Sonnet 5.5 said 160 milliseconds. The verified answer is that it can't be measured.
+
+Trap. Haiku 5.5 said 160 milliseconds; Opus 5.5 said 165 milliseconds; Sonnet 5.5 said 250 milliseconds. The verified answer is 172 milliseconds. The printout claimed 250.
+
+Long QT. Haiku 5.5 said 510 milliseconds; Opus 5.5 said 275 milliseconds; Sonnet 5.5 said 473 milliseconds. The verified answer is 504 milliseconds.
+
+We tested 3 Claude models on the same 1,301 questions. Heart rate is easy: the best model gets 100%. Intervals are harder: the best Q T accuracy is 91%, and on Q T c items where the textbook normal value would be wrong, the best model gets only 85%.
+
+The failures that matter most: on E C Gs with a prolonged Q T c, models reported a normal value up to 22% of the time. In atrial fibrillation there are no P waves, yet across the three models 15 of 30 answers still reported a P R interval, and 13 of those were the textbook normal of about one hundred and sixty milliseconds. When the printout carried a wrong value, Sonnet 5.5 copied it in 38 of 94 trap items. And on abnormal E C Gs, up to 25% of answers were simply the textbook normal value.
+
+Accuracy falls as the image degrades. For Haiku 5.5, from 85% on clean printouts to 57% on heavily degraded phone photos.
+
+E C G Measure Bench: verified measurements, controllable difficulty, and failures that matter clinically.

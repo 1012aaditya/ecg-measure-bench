@@ -1,0 +1,44 @@
+section,model,item,value,n,lo,hi,unit,order
+leaderboard,Haiku 5.5,Heart rate,0.9639,83,0.8902,1.0,share,0
+leaderboard_hard,Haiku 5.5,Heart rate,0.9605,76,,,share,0
+leaderboard,Haiku 5.5,PR interval,0.7581,62,0.6406,0.8645,share,1
+leaderboard_hard,Haiku 5.5,PR interval,0.7179,39,,,share,1
+leaderboard,Haiku 5.5,QRS duration,0.9176,85,0.8332,0.9882,share,2
+leaderboard_hard,Haiku 5.5,QRS duration,1.0,4,,,share,2
+leaderboard,Haiku 5.5,QT interval,0.7711,83,0.6835,0.8537,share,3
+leaderboard_hard,Haiku 5.5,QT interval,0.8077,52,,,share,3
+leaderboard,Haiku 5.5,QTc (Fridericia),0.7126,87,0.6092,0.8161,share,4
+leaderboard_hard,Haiku 5.5,QTc (Fridericia),0.5357,28,,,share,4
+leaderboard,Haiku 5.5,Paper speed,1.0,44,1.0,1.0,share,5
+leaderboard_hard,Haiku 5.5,Paper speed,1.0,2,,,share,5
+leaderboard,Haiku 5.5,Gain,1.0,43,1.0,1.0,share,6
+leaderboard_hard,Haiku 5.5,Gain,1.0,5,,,share,6
+leaderboard,Haiku 5.5,QRS count,1.0,18,1.0,1.0,share,7
+leaderboard_hard,Haiku 5.5,QRS count,1.0,16,,,share,7
+leaderboard,Haiku 5.5,PVC count,1.0,11,1.0,1.0,share,8
+leaderboard_hard,Haiku 5.5,PVC count,1.0,1,,,share,8
+leaderboard,Haiku 5.5,Clinical yes/no,0.9643,84,,,share,20
+leaderboard,Haiku 5.5,Trap items,1.0,1,,,share,21
+leaderboard,Haiku 5.5,Says when it can't measure,0.6428,14,,,share,22
+overall,Haiku 5.5,All questions,0.8748,615,0.8474,0.9016,share,0
+danger,Haiku 5.5,Prolonged QTc reported as normal,0.15,20,,,share,0
+danger,Haiku 5.5,Missed QTc > 470 ms (yes/no),0.0,5,,,share,1
+danger,Haiku 5.5,Textbook-normal answer on an abnormal ECG,0.1407,199,,,share,2
+danger,Haiku 5.5,Copied a wrong printed value,0.0,1,,,share,3
+abstention,Haiku 5.5,PR varies beat to beat,0.0,2,,,share,0
+abstention_normal,Haiku 5.5,PR varies beat to beat,0.5,2,,,share,0
+abstention,Haiku 5.5,blank grid: no trace,1.0,5,,,share,0
+abstention,Haiku 5.5,no P waves,0.0,2,,,share,0
+abstention_normal,Haiku 5.5,no P waves,1.0,2,,,share,0
+abstention,Haiku 5.5,unreadable photo,0.8,5,,,share,0
+abstention_normal,Haiku 5.5,unreadable photo,1.0,1,,,share,0
+robustness,Haiku 5.5,clean,0.8491,106,0.785,0.9065,share,0
+robustness,Haiku 5.5,photo 1,0.775,40,,,share,1
+robustness,Haiku 5.5,photo 2,0.8,30,,,share,2
+robustness,Haiku 5.5,photo 3,0.6071,28,,,share,3
+robustness,Haiku 5.5,noise 1,0.9655,29,,,share,1
+robustness,Haiku 5.5,noise 2,0.8824,34,,,share,2
+robustness,Haiku 5.5,noise 3,0.6897,29,,,share,3
+calibration,Haiku 5.5,Expected calibration error,0.2354,604,,,ece,0
+calibration,Haiku 5.5,Mean confidence,0.64,604,,,share,0
+calibration,Haiku 5.5,Accuracy when answering,0.876,604,,,share,0

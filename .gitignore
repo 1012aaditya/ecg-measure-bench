@@ -8,3 +8,10 @@ data/*/runs/
 # questions and controls are published separately (e.g. Hugging Face).
 data/v*/*
 !data/v*/MANIFEST.json
+!data/v*/core_*.jsonl
+
+# Local secrets (API keys) never go to git
+.env
+
+# Rendered demo video (regenerate with scripts/make_video.py)
+docs/demo/*.mp4

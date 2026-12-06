@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from core.eval.runner import call_model, image_hash, PROMPT_VERSION
+from core.eval.runner import call_model, image_hash, load_dotenv, PROMPT_VERSION, DECODING
 from core.eval.normalize import normalize, RULES_VERSION
 from core.eval.score import score_question, clustered_ci
 
@@ -40,15 +40,21 @@ def main():
     ap.add_argument("--data", default="data/v1")
     ap.add_argument("--models", required=True)
     ap.add_argument("--split", default="public_test")
-    ap.add_argument("--limit", type=int, default=None, help="max questions (smoke test)")
+    ap.add_argument("--subset", default=None, help="question subset file in the data folder, e.g. core_v1.jsonl")
+    ap.add_argument("--limit", type=int, default=None, help="max questions (smoke test); with --subset the first N are stratified")
     ap.add_argument("--budget", type=float, default=5.0, help="stop when spend (USD) passes this")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
+    load_dotenv()
 
     data = Path(a.data)
     reg = {r["image_id"]: r for r in map(json.loads, (data / "registry.jsonl").read_text().splitlines())}
     qs = [q for q in map(json.loads, (data / "questions.jsonl").read_text().splitlines())
           if reg[q["image_id"]]["split"] == a.split]
+    if a.subset:
+        order = [json.loads(l)["qid"] for l in (data / a.subset).read_text().splitlines() if l]
+        by_qid = {q["qid"]: q for q in qs}
+        qs = [by_qid[i] for i in order if i in by_qid]
     if a.limit:
         qs = qs[: a.limit]
 
@@ -61,7 +67,7 @@ def main():
         **{k: _versions(reg, k) for k in ("generator_version", "renderer_version", "pixel_version")},
         "degrader_version": None,
         "prompt_version": PROMPT_VERSION, "normalizer_version": RULES_VERSION,
-        "models": models, "decoding": {"temperature": 0, "max_tokens": 1500},
+        "models": models, "decoding": DECODING, "subset": a.subset,
         "split": a.split, "n_questions": len(qs), "started_at": datetime.now().astimezone().isoformat(),
         "git_commit": git_commit(),
     }
@@ -81,9 +87,17 @@ def main():
                     time.sleep(5 * (attempt + 1))
             return q, img, {"model": model, "qid": q["qid"], "raw": None, "error": err, "cost_usd": 0}
 
+        # Submit in small chunks so the budget check can stop the run (ex.map would queue everything).
+        chunks = [qs[i:i + a.workers * 2] for i in range(0, len(qs), a.workers * 2)]
+        results = []
         with ThreadPoolExecutor(a.workers) as ex:
-            for q, img, resp in ex.map(job, qs):
-                spent += resp.get("cost_usd") or 0
+            for ch in chunks:
+                if spent > a.budget:
+                    break
+                for item in ex.map(job, ch):
+                    spent += item[2].get("cost_usd") or 0
+                    results.append(item)
+            for q, img, resp in results:
                 norm = normalize(resp.get("raw"), q["unit"])
                 sc = score_question(q, norm)
                 rows.append({"model": model, "qid": q["qid"], "ecg_id": q["ecg_id"], "image_id": q["image_id"],
@@ -92,10 +106,8 @@ def main():
                              "abstain_expected": q.get("abstain_expected", False),
                              "prior_solvable": q.get("prior_solvable"),
                              "norm": norm, **sc, "raw": resp.get("raw"), "cost_usd": resp.get("cost_usd")})
-                if spent > a.budget:
-                    print(f"Budget {a.budget} USD reached, stopping.")
-                    break
         if spent > a.budget:
+            print(f"Budget {a.budget} USD reached after {len(results)} questions on {model}, stopping.")
             break
 
     (run_dir / "responses.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
@@ -121,7 +133,7 @@ def main():
             bias = np.mean([r["signed_err"] for r in ans]) if ans else float("nan")
             name = f"{param} (abstain expected)" if abst else param
             lines.append(f"| {model} | {tier} | {name} | {len(rs)} | {m*100:.0f}% ({lo*100:.0f}-{hi*100:.0f}) | "
-                         f"{hard_s} | {mae:.1f} | {bias:+.1f} | {len(rs)-len(ans)} |")
+                         f"{hard_s} | {mae:.1f} | {bias:+.1f} | {sum(r['status'] != 'answered' for r in rs)} |")
     report = "\n".join(lines)
     (run_dir / "report.md").write_text(report + "\n")
     print(report)

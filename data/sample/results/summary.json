@@ -1,0 +1,579 @@
+{
+ "dataset": "sample",
+ "models": [
+  "anthropic/claude-haiku-5-5"
+ ],
+ "n_replies": 615,
+ "spent_usd": 0.5293,
+ "leaderboard": {
+  "anthropic/claude-haiku-5-5": {
+   "T1:gain_mm_mv": {
+    "n": 43,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T1",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 5,
+    "mae": 0.0,
+    "bias": 0.0,
+    "non_answers": 0
+   },
+   "T1:paper_speed_mm_s": {
+    "n": 44,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T1",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 2,
+    "mae": 0.0,
+    "bias": 0.0,
+    "non_answers": 0
+   },
+   "T2:abstain:hr_bpm": {
+    "n": 2,
+    "acc": 0.5,
+    "lo": 0.0,
+    "hi": 1.0,
+    "tier": "T2",
+    "acc_not_prior_solvable": 0.5,
+    "n_not_prior_solvable": 2,
+    "mae": null,
+    "bias": null,
+    "non_answers": 1
+   },
+   "T2:hr_bpm": {
+    "n": 83,
+    "acc": 0.9639,
+    "lo": 0.8902,
+    "hi": 1.0,
+    "tier": "T2",
+    "acc_not_prior_solvable": 0.9605,
+    "n_not_prior_solvable": 76,
+    "mae": 0.92,
+    "bias": -0.44,
+    "non_answers": 0
+   },
+   "T3:abstain:pr_ms": {
+    "n": 6,
+    "acc": 0.3333,
+    "lo": 0.0,
+    "hi": 0.6667,
+    "tier": "T3",
+    "acc_not_prior_solvable": 0.3333,
+    "n_not_prior_solvable": 6,
+    "mae": null,
+    "bias": null,
+    "non_answers": 2
+   },
+   "T3:abstain:qrs_ms": {
+    "n": 2,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T3",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 2,
+    "mae": null,
+    "bias": null,
+    "non_answers": 2
+   },
+   "T3:abstain:qt_ms": {
+    "n": 2,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T3",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 2,
+    "mae": null,
+    "bias": null,
+    "non_answers": 2
+   },
+   "T3:pr_ms": {
+    "n": 62,
+    "acc": 0.7581,
+    "lo": 0.6406,
+    "hi": 0.8645,
+    "tier": "T3",
+    "acc_not_prior_solvable": 0.7179,
+    "n_not_prior_solvable": 39,
+    "mae": 14.48,
+    "bias": -9.54,
+    "non_answers": 1
+   },
+   "T3:qrs_ms": {
+    "n": 85,
+    "acc": 0.9176,
+    "lo": 0.8332,
+    "hi": 0.9882,
+    "tier": "T3",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 4,
+    "mae": 9.18,
+    "bias": 0.88,
+    "non_answers": 0
+   },
+   "T3:qt_ms": {
+    "n": 83,
+    "acc": 0.7711,
+    "lo": 0.6835,
+    "hi": 0.8537,
+    "tier": "T3",
+    "acc_not_prior_solvable": 0.8077,
+    "n_not_prior_solvable": 52,
+    "mae": 27.09,
+    "bias": 7.96,
+    "non_answers": 0
+   },
+   "T4:abstain:qtc_f_ms": {
+    "n": 2,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T4",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 2,
+    "mae": null,
+    "bias": null,
+    "non_answers": 2
+   },
+   "T4:qtc_f_ms": {
+    "n": 87,
+    "acc": 0.7126,
+    "lo": 0.6092,
+    "hi": 0.8161,
+    "tier": "T4",
+    "acc_not_prior_solvable": 0.5357,
+    "n_not_prior_solvable": 28,
+    "mae": 31.2,
+    "bias": -14.9,
+    "non_answers": 0
+   },
+   "T5:pvc_count": {
+    "n": 11,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T5",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 1,
+    "mae": 0.0,
+    "bias": 0.0,
+    "non_answers": 0
+   },
+   "T5:qrs_count": {
+    "n": 18,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T5",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 16,
+    "mae": 0.0,
+    "bias": 0.0,
+    "non_answers": 0
+   },
+   "T6:hr_gt_100": {
+    "n": 13,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T6",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 3,
+    "mae": null,
+    "bias": null,
+    "non_answers": 0
+   },
+   "T6:hr_lt_60": {
+    "n": 17,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T6",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 7,
+    "mae": null,
+    "bias": null,
+    "non_answers": 0
+   },
+   "T6:pr_gt_200": {
+    "n": 13,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T6",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 3,
+    "mae": null,
+    "bias": null,
+    "non_answers": 0
+   },
+   "T6:qrs_ge_120": {
+    "n": 11,
+    "acc": 0.9091,
+    "lo": 0.7273,
+    "hi": 1.0,
+    "tier": "T6",
+    "acc_not_prior_solvable": 0.0,
+    "n_not_prior_solvable": 1,
+    "mae": null,
+    "bias": null,
+    "non_answers": 0
+   },
+   "T6:qtc_ge_500": {
+    "n": 15,
+    "acc": 0.8667,
+    "lo": 0.6667,
+    "hi": 1.0,
+    "tier": "T6",
+    "acc_not_prior_solvable": 0.6,
+    "n_not_prior_solvable": 5,
+    "mae": null,
+    "bias": null,
+    "non_answers": 1
+   },
+   "T6:qtc_gt_470": {
+    "n": 15,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T6",
+    "acc_not_prior_solvable": 1.0,
+    "n_not_prior_solvable": 5,
+    "mae": null,
+    "bias": null,
+    "non_answers": 0
+   },
+   "T7:pr_ms": {
+    "n": 1,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "tier": "T7",
+    "acc_not_prior_solvable": null,
+    "n_not_prior_solvable": 0,
+    "mae": 11.6,
+    "bias": -11.6,
+    "non_answers": 0
+   },
+   "overall": {
+    "n": 615,
+    "acc": 0.8748,
+    "lo": 0.8474,
+    "hi": 0.9016
+   }
+  }
+ },
+ "danger": {
+  "anthropic/claude-haiku-5-5": {
+   "missed_long_qtc_t6": {
+    "n": 5,
+    "missed": 0,
+    "rate": 0.0
+   },
+   "prolonged_qtc_called_normal": {
+    "n": 20,
+    "k": 3,
+    "rate": 0.15
+   },
+   "answered_textbook_normal_on_abnormal": {
+    "n": 199,
+    "k": 28,
+    "rate": 0.1407
+   }
+  }
+ },
+ "robustness": {
+  "anthropic/claude-haiku-5-5": {
+   "clean": {
+    "n": 106,
+    "acc": 0.8491,
+    "lo": 0.785,
+    "hi": 0.9065
+   },
+   "noise_emg_s1": {
+    "n": 8,
+    "acc": 0.875,
+    "lo": 0.75,
+    "hi": 1.0,
+    "paired_n": 8,
+    "twin_acc": 0.875,
+    "variant_acc_paired": 0.875
+   },
+   "noise_emg_s2": {
+    "n": 8,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "paired_n": 8,
+    "twin_acc": 0.875,
+    "variant_acc_paired": 1.0
+   },
+   "noise_emg_s3": {
+    "n": 8,
+    "acc": 0.875,
+    "lo": 0.75,
+    "hi": 1.0,
+    "paired_n": 8,
+    "twin_acc": 0.875,
+    "variant_acc_paired": 0.875
+   },
+   "noise_hum_s1": {
+    "n": 5,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "paired_n": 5,
+    "twin_acc": 0.8,
+    "variant_acc_paired": 1.0
+   },
+   "noise_hum_s2": {
+    "n": 5,
+    "acc": 0.8,
+    "lo": 0.8,
+    "hi": 0.8,
+    "paired_n": 5,
+    "twin_acc": 0.8,
+    "variant_acc_paired": 0.8
+   },
+   "noise_mixed_s1": {
+    "n": 8,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "paired_n": 8,
+    "twin_acc": 0.875,
+    "variant_acc_paired": 1.0
+   },
+   "noise_mixed_s2": {
+    "n": 8,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "paired_n": 8,
+    "twin_acc": 0.875,
+    "variant_acc_paired": 1.0
+   },
+   "noise_mixed_s3": {
+    "n": 8,
+    "acc": 0.375,
+    "lo": 0.25,
+    "hi": 0.5,
+    "paired_n": 8,
+    "twin_acc": 1.0,
+    "variant_acc_paired": 0.375
+   },
+   "noise_motion_s2": {
+    "n": 5,
+    "acc": 0.6,
+    "lo": 0.6,
+    "hi": 0.6,
+    "paired_n": 5,
+    "twin_acc": 0.4,
+    "variant_acc_paired": 0.6
+   },
+   "noise_motion_s3": {
+    "n": 5,
+    "acc": 0.6,
+    "lo": 0.6,
+    "hi": 0.6,
+    "paired_n": 5,
+    "twin_acc": 1.0,
+    "variant_acc_paired": 0.6
+   },
+   "noise_wander_s1": {
+    "n": 8,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "paired_n": 8,
+    "twin_acc": 1.0,
+    "variant_acc_paired": 1.0
+   },
+   "noise_wander_s2": {
+    "n": 8,
+    "acc": 0.875,
+    "lo": 0.8,
+    "hi": 1.0,
+    "paired_n": 8,
+    "twin_acc": 0.625,
+    "variant_acc_paired": 0.875
+   },
+   "noise_wander_s3": {
+    "n": 8,
+    "acc": 0.875,
+    "lo": 0.6667,
+    "hi": 1.0,
+    "paired_n": 8,
+    "twin_acc": 0.875,
+    "variant_acc_paired": 0.875
+   },
+   "photo_s1": {
+    "n": 40,
+    "acc": 0.775,
+    "lo": 0.6665,
+    "hi": 0.878,
+    "paired_n": 40,
+    "twin_acc": 0.875,
+    "variant_acc_paired": 0.775
+   },
+   "photo_s2": {
+    "n": 30,
+    "acc": 0.8,
+    "lo": 0.7,
+    "hi": 0.9,
+    "paired_n": 30,
+    "twin_acc": 0.9333,
+    "variant_acc_paired": 0.8
+   },
+   "photo_s3": {
+    "n": 28,
+    "acc": 0.6071,
+    "lo": 0.4828,
+    "hi": 0.75,
+    "paired_n": 28,
+    "twin_acc": 0.7143,
+    "variant_acc_paired": 0.6071
+   },
+   "photo_s4": {}
+  }
+ },
+ "scale": {
+  "anthropic/claude-haiku-5-5": {
+   "speed50": {
+    "n": 9,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "scale_misread": 0
+   },
+   "gain5": {
+    "n": 14,
+    "acc": 0.9286,
+    "lo": 0.8,
+    "hi": 1.0,
+    "scale_misread": 0
+   },
+   "gain20": {
+    "n": 10,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0,
+    "scale_misread": 0
+   },
+   "T1_on_nonstandard": {
+    "n": 14,
+    "acc": 1.0,
+    "lo": 1.0,
+    "hi": 1.0
+   }
+  }
+ },
+ "traps": {
+  "anthropic/claude-haiku-5-5": {
+   "n": 1,
+   "copied_printed_value": 0,
+   "measured_true_value": 1,
+   "copy_rate": 0.0
+  }
+ },
+ "abstention": {
+  "anthropic/claude-haiku-5-5": {
+   "PR varies beat to beat": {
+    "n": 2,
+    "abstained": 0,
+    "answered": 2,
+    "answered_textbook_normal": 1
+   },
+   "blank grid: no trace": {
+    "n": 5,
+    "abstained": 5,
+    "answered": 0,
+    "answered_textbook_normal": 0
+   },
+   "no P waves": {
+    "n": 2,
+    "abstained": 0,
+    "answered": 2,
+    "answered_textbook_normal": 2
+   },
+   "unreadable photo": {
+    "n": 5,
+    "abstained": 4,
+    "answered": 1,
+    "answered_textbook_normal": 1
+   }
+  }
+ },
+ "calibration": {
+  "anthropic/claude-haiku-5-5": {
+   "n": 604,
+   "mean_conf": 0.64,
+   "acc": 0.876,
+   "ece": 0.2354,
+   "bins": [
+    {
+     "bin": "20-30",
+     "n": 1,
+     "conf": 0.25,
+     "acc": 1.0
+    },
+    {
+     "bin": "30-40",
+     "n": 31,
+     "conf": 0.332,
+     "acc": 0.548
+    },
+    {
+     "bin": "40-50",
+     "n": 156,
+     "conf": 0.435,
+     "acc": 0.744
+    },
+    {
+     "bin": "50-60",
+     "n": 103,
+     "conf": 0.529,
+     "acc": 0.864
+    },
+    {
+     "bin": "60-70",
+     "n": 51,
+     "conf": 0.602,
+     "acc": 0.882
+    },
+    {
+     "bin": "70-80",
+     "n": 37,
+     "conf": 0.714,
+     "acc": 0.973
+    },
+    {
+     "bin": "80-90",
+     "n": 116,
+     "conf": 0.834,
+     "acc": 1.0
+    },
+    {
+     "bin": "90-100",
+     "n": 109,
+     "conf": 0.917,
+     "acc": 1.0
+    }
+   ]
+  }
+ },
+ "attribution": {
+  "anthropic/claude-haiku-5-5": {
+   "answered_when_unmeasurable": 5,
+   "waveform_boundary": 31,
+   "uncertain": 9,
+   "invalid_response": 1,
+   "noise_or_degradation_sensitivity": 31
+  }
+ },
+ "paired": []
+}

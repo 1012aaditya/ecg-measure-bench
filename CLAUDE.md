@@ -138,7 +138,34 @@ If this file and the doc disagree, **this file wins** (it reflects what was actu
   Prior-solvable: T1 93%, T2 20%, T3 55%, T4 57%, T5 51%, T6 84%, T7 53%.
   44,745 questions is far beyond the $100 budget: the leaderboard uses a stratified core
   subset (Step 5).
-- 275 tests pass (`pytest -q`).
+- Step 5/6 tooling: runner sends no sampling params (5.5 models 400 on them), max_tokens
+  8000 (thinking counts), effort/thinking = model defaults (recorded in the run manifest);
+  `evaluate.py` reads `.env`, submits in chunks so `--budget` really stops, `--subset`
+  runs a question list. `scripts/make_core.py` builds the stratified core subset
+  (`data/v1/core_v1.jsonl`, tracked; quotas per rhythm x measurement, print variant, noise
+  type x severity, photo severity, counts, balanced yes/no cut-offs, traps, abstention).
+  `scripts/analyze.py` -> `results/summary.json` + `report.md` (per-measurement leaderboard
+  with seed-clustered CI and accuracy on not-prior-solvable items, dangerous failures,
+  robustness vs clean twin, scale misreads, trap copying, abstention, calibration/ECE,
+  failure attribution, paired McNemar + Holm). `scripts/export_dashboard.py` ->
+  `results/dashboard.csv` for the results dashboard (claude.ai artifact). Demo video
+  script: `docs/DEMO_SCRIPT.md`. Sample run (Haiku 5.5, 615 sample-core questions, $0.53):
+  87% overall; QTc 71% (54% where the normal value is wrong); PR reported in AF 2/2 times,
+  both 160 ms; 14% textbook-normal answers on abnormal items; photos s3 61% vs clean 85%.
+- Step 5 leaderboard DONE (data/v1 core, 1,301 identical questions per model; runs
+  EXP-20261206-203631 Haiku $1.14, -203633 Sonnet $20.32, -203636 Opus $41.26; total API
+  spend so far ~$63.3 of $100). Accuracy Haiku / Sonnet / Opus: overall 84 / 87 / 88%;
+  HR 97 / 99 / 100; PR 78 / 90 / 88; QRS 82 / 80 / 69 (bias +14 ms Opus); QT 80 / 91 / 90;
+  QTc 69 / 80 / 86; prolonged QTc reported normal 22 / 14 / 11%; trap copying 28 / 40 / 18%
+  of 94; PR reported in AF 5 / 9 / 1 of 10 (13 of 15 answers = textbook 160 ms); photo s3
+  57 / 53 / 65% vs clean 85 / 92 / 85%; ECE 0.20 / 0.16 / 0.18. McNemar (Holm): Opus > Haiku
+  p=0.002, Sonnet > Haiku p=0.02, Opus vs Sonnet p=0.29. Results: data/v1/results/
+  (summary.json, report.md, dashboard.csv); results dashboard artifact
+  https://claude.ai/artifact/J52JXJkDdTLWvpv2fqhgg9. Demo video: `scripts/make_video.py`
+  -> docs/demo/ecg_measure_bench_demo.mp4 (3:10, gitignored; narration .txt beside it).
+  Not yet run: the no-image and shuffled-image controls (~$36 budget left), prompt
+  experiment, human audit (Step 4).
+- 278 tests pass (`pytest -q`).
 - Eval runner written but **not yet run against a real API** (needs ANTHROPIC_API_KEY).
 
 ## Commands
@@ -159,6 +186,13 @@ python -m scripts.evaluate --data data/v1 --models anthropic/claude-haiku-5-5 --
   until other keys exist. Optional later: Gemini free tier, open-weight Qwen3-VL.
 - Always run a `--limit 10` smoke test before any full run. Always pass `--budget`.
 - Never delete `data/*/cache/` — cached replies make re-runs free.
+- Never `git checkout` a commit older than Step 3 (`a51a79f`) in this working tree while
+  `data/v1/` holds the frozen dataset: those commits tracked old `data/v1` files, git
+  silently overwrites ignored files on checkout, and moving forward again deletes them
+  (this happened once; v1 was rebuilt from code and checked against MANIFEST.json).
+  Inspect old commits with `git show` / `git worktree add` instead.
+- API key: put `ANTHROPIC_API_KEY=...` in `.env` (gitignored; read by `scripts/evaluate.py`).
+  Never paste keys into chat or commit them.
 
 ## Architecture (frozen: five engines)
 

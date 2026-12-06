@@ -30,10 +30,33 @@ def image_hash(path: str) -> str:
     return "sha256:" + hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def call_model(model: str, image_path: str, question: dict, cache_dir: Path, max_tokens=1500) -> dict:
+# Decoding: the 5.5-generation Claude models reject sampling parameters (temperature,
+# top_p, top_k -> HTTP 400), so none are sent; thinking is on by default and its tokens
+# count toward max_tokens, hence the generous cap. Effort is left at each model's default.
+MAX_TOKENS = 8000
+DECODING = {"sampling": "model default (sampling params not sent)", "max_tokens": MAX_TOKENS,
+            "effort": "model default", "thinking": "model default"}
+
+
+def load_dotenv(path: str = ".env") -> None:
+    """Read KEY=VALUE lines from .env into os.environ (never overrides an existing value)."""
+    import os
+    p = Path(path)
+    if not p.exists():
+        return
+    for line in p.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip().removeprefix("export ").strip(), v.strip().strip('"').strip("'")
+        os.environ.setdefault(k, v)
+
+
+def call_model(model: str, image_path: str, question: dict, cache_dir: Path, max_tokens=MAX_TOKENS) -> dict:
     import litellm
     prompt = PRIMARY_PROMPT.format(question=question["text"], unit=question["unit"])
-    key = hashlib.sha256(f"{model}|{PROMPT_VERSION}|{image_hash(image_path)}|{prompt}".encode()).hexdigest()
+    key = hashlib.sha256(f"{model}|{PROMPT_VERSION}|{max_tokens}|{image_hash(image_path)}|{prompt}".encode()).hexdigest()
     cache = cache_dir / f"{key}.json"
     if cache.exists():
         return json.loads(cache.read_text())
@@ -42,7 +65,7 @@ def call_model(model: str, image_path: str, question: dict, cache_dir: Path, max
         {"type": "text", "text": prompt},
     ]}]
     t0 = time.time()
-    r = litellm.completion(model=model, messages=msg, max_tokens=max_tokens, temperature=0)
+    r = litellm.completion(model=model, messages=msg, max_tokens=max_tokens)
     try:
         cost = litellm.completion_cost(completion_response=r)
     except Exception:  # model missing from LiteLLM's price table
@@ -51,6 +74,7 @@ def call_model(model: str, image_path: str, question: dict, cache_dir: Path, max
         "model": model,
         "qid": question["qid"],
         "raw": r.choices[0].message.content,
+        "finish_reason": r.choices[0].finish_reason,
         "latency_s": round(time.time() - t0, 2),
         "usage": {"in": r.usage.prompt_tokens, "out": r.usage.completion_tokens},
         "cost_usd": cost,
