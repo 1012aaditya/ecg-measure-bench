@@ -159,7 +159,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://localhost:8765")
     ap.add_argument("--out", default="docs/demo/platform_demo.mp4")
+    ap.add_argument("--skip", default="", help="comma list of step numbers to leave out (0-based), e.g. 4,9 for a shorter tour")
+    ap.add_argument("--no-outro", action="store_true", help="leave out the closing line (when another video adds its own)")
     a = ap.parse_args()
+    global STEPS
+    skip = {int(x) for x in a.skip.split(",") if x.strip()}
+    if a.no_outro:
+        skip.add(len(STEPS) - 1)
+    STEPS = [st for i, st in enumerate(STEPS) if i not in skip]
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="ecgplat_"))

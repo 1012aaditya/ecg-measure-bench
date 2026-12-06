@@ -168,6 +168,9 @@ If this file and the doc disagree, **this file wins** (it reflects what was actu
   reasoning; serve with `python -m http.server 8765 --directory platform`). Platform demo video:
   `scripts/record_platform.py` drives Chrome with Playwright (no browser download) through a
   narrated, captioned tour -> docs/demo/platform_demo.mp4 (~2 min).
+  Submission video: `scripts/make_intro_video.py` -> docs/demo/ecg_measure_bench_intro.mp4
+  (2:45: problem, competition, solution, live platform demo recorded with
+  `record_platform.py --skip 4,9 --no-outro`, close with headline results).
   Not yet run: the no-image and shuffled-image controls (~$36 budget left), prompt
   experiment, human audit (Step 4).
 - 278 tests pass (`pytest -q`).

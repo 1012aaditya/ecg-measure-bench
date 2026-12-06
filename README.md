@@ -65,6 +65,8 @@ python -m scripts.build_platform --data data/v1                  # platform/data
 python -m http.server 8765 --directory platform                  # open http://localhost:8765
 python -m scripts.record_platform --out docs/demo/platform_demo.mp4   # narrated walkthrough (needs Chrome)
 python -m scripts.make_video --data data/v1 --images data/sample      # narrated slide video
+python -m scripts.record_platform --out docs/demo/platform_demo_short.mp4 --skip 4,9 --no-outro
+python -m scripts.make_intro_video --data data/v1 --demo docs/demo/platform_demo_short.mp4   # < 3 min intro video
 ```
 
 ## Layout

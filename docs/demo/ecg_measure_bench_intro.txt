@@ -1,0 +1,30 @@
+Before many common drugs are prescribed, someone has to measure the Q T interval on an E C G. Vision models now read E C G images. But a model that answers normal from habit, instead of measuring, sends a patient with a dangerously long Q T home with the drug.
+
+Existing E C G benchmarks use real recordings labelled with a diagnosis. Nobody knows the exact intervals of a real E C G, so they can't check a measurement, can't dial up difficulty, and don't test whether a model knows when a value can't be measured.
+
+E C G Measure Bench generates synthetic twelve lead E C Gs with exactly known intervals, then prints, distorts and photographs them. Every answer is verified twice, by the generator and by re-measuring the pixels. 1,500 E C Gs, 6,090 images, and 44,745 questions, including traps and questions with no measurable answer.
+
+Here is the platform.
+
+This is the E C G Measure Bench explorer. The leaderboard shows three Claude models answering the same thirteen hundred questions, with a ninety five percent interval for every measurement.
+
+Heart rate is nearly solved. Q T c is much harder, and the grey line under each score shows accuracy only where answering the textbook normal value would be wrong.
+
+Open the explorer. Every E C G here is synthetic, so its intervals are known exactly. This one is atrial fibrillation.
+
+Each E C G comes as several images: the clean printout, a print variant, a noisy signal, and a phone photo.
+
+Now the question. In atrial fibrillation there are no P waves, so the P R interval can't be measured. Haiku and Opus say so. Sonnet reports one hundred and sixty milliseconds, the textbook normal.
+
+Every model's reasoning is kept, so you can see how it reached its answer.
+
+This printout carries a machine measurement line, and one printed value is deliberately wrong: a P R of two fifty. The true value is one seventy two. Sonnet copied the printed number.
+
+A long Q T: the verified Q T c is five hundred and four milliseconds, a drug safety threshold. Haiku gets it, Sonnet is close, and Opus reports two seventy five.
+
+The failures view collects the answers that matter clinically: prolonged Q T c called normal, P R intervals reported in atrial fibrillation, and wrong printed values copied instead of measured.
+
+And every answer is verified twice: by the generator that made the E C G, and by a classical vision pipeline that re-measures it from its pixels. No language model ever writes the answer key.
+
+
+Across three Claude models, Q T c accuracy ranged from 69% to 86%, and up to 22% of prolonged Q T cs were reported as normal. E C G Measure Bench: can a vision model measure an E C G?
