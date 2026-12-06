@@ -58,6 +58,15 @@ normalised value, score) and `report.md` (per-measurement accuracy with seed-clu
 95% CIs, MAE, signed bias, non-answers). Replies are cached, so re-runs cost nothing.
 `--budget` stops the run once reported spend passes the cap.
 
+## Explorer and demo videos
+
+```bash
+python -m scripts.build_platform --data data/v1                  # platform/data.json + assets
+python -m http.server 8765 --directory platform                  # open http://localhost:8765
+python -m scripts.record_platform --out docs/demo/platform_demo.mp4   # narrated walkthrough (needs Chrome)
+python -m scripts.make_video --data data/v1 --images data/sample      # narrated slide video
+```
+
 ## Layout
 
 ```

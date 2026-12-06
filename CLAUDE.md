@@ -163,6 +163,11 @@ If this file and the doc disagree, **this file wins** (it reflects what was actu
   (summary.json, report.md, dashboard.csv); results dashboard artifact
   https://claude.ai/artifact/J52JXJkDdTLWvpv2fqhgg9. Demo video: `scripts/make_video.py`
   -> docs/demo/ecg_measure_bench_demo.mp4 (3:10, gitignored; narration .txt beside it).
+  Explorer web app (`platform/index.html`, data from `scripts/build_platform.py`: 36 public-test
+  ECGs, all rhythms, every image type, 152 questions with all three models' replies and
+  reasoning; serve with `python -m http.server 8765 --directory platform`). Platform demo video:
+  `scripts/record_platform.py` drives Chrome with Playwright (no browser download) through a
+  narrated, captioned tour -> docs/demo/platform_demo.mp4 (~2 min).
   Not yet run: the no-image and shuffled-image controls (~$36 budget left), prompt
   experiment, human audit (Step 4).
 - 278 tests pass (`pytest -q`).

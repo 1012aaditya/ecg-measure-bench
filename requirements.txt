@@ -8,3 +8,4 @@ neurokit2>=0.2.10
 pytest>=8
 augraphy>=8.2
 opencv-python-headless>=4.8
+playwright>=1.40   # only for scripts/record_platform.py (drives installed Chrome)

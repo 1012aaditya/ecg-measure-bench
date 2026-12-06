@@ -1,0 +1,25 @@
+This is the E C G Measure Bench explorer. The leaderboard shows three Claude models answering the same thirteen hundred questions, with a ninety five percent interval for every measurement.
+
+Heart rate is nearly solved. Q T c is much harder, and the grey line under each score shows accuracy only where answering the textbook normal value would be wrong.
+
+Open the explorer. Every E C G here is synthetic, so its intervals are known exactly. This one is atrial fibrillation.
+
+Each E C G comes as several images: the clean printout, a print variant, a noisy signal, and a phone photo.
+
+Click to zoom into the trace.
+
+Now the question. In atrial fibrillation there are no P waves, so the P R interval can't be measured. Haiku and Opus say so. Sonnet reports one hundred and sixty milliseconds, the textbook normal.
+
+Every model's reasoning is kept, so you can see how it reached its answer.
+
+This printout carries a machine measurement line, and one printed value is deliberately wrong: a P R of two fifty. The true value is one seventy two. Sonnet copied the printed number.
+
+A long Q T: the verified Q T c is five hundred and four milliseconds, a drug safety threshold. Haiku gets it, Sonnet is close, and Opus reports two seventy five.
+
+Filter by rhythm to browse heart block, P V Cs or bundle branch block.
+
+The failures view collects the answers that matter clinically: prolonged Q T c called normal, P R intervals reported in atrial fibrillation, and wrong printed values copied instead of measured.
+
+And every answer is verified twice: by the generator that made the E C G, and by a classical vision pipeline that re-measures it from its pixels. No language model ever writes the answer key.
+
+E C G Measure Bench. Verified measurements, controllable difficulty, and failures that matter clinically.

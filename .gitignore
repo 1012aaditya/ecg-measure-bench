@@ -15,3 +15,6 @@ data/v*/*
 
 # Rendered demo video (regenerate with scripts/make_video.py)
 docs/demo/*.mp4
+# Explorer build output (regenerate with scripts/build_platform.py)
+platform/data.json
+platform/assets/
