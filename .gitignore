@@ -18,3 +18,11 @@ docs/demo/*.mp4
 # Explorer build output (regenerate with scripts/build_platform.py)
 platform/data.json
 platform/assets/
+# Published results of the v1 leaderboard (small, no raw replies)
+!data/v*/results/
+data/v*/results/*
+!data/v*/results/summary.json
+!data/v*/results/report.md
+!data/v*/results/dashboard.csv
+# Deck screenshots (kept local)
+docs/deck_assets/

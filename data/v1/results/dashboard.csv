@@ -1,0 +1,133 @@
+section,model,item,value,n,lo,hi,unit,order
+leaderboard,Haiku 5.5,Heart rate,0.9664,149,0.9392,0.9932,share,0
+leaderboard_hard,Haiku 5.5,Heart rate,0.9661,118,,,share,0
+leaderboard,Haiku 5.5,PR interval,0.7787,122,0.7067,0.8512,share,1
+leaderboard_hard,Haiku 5.5,PR interval,0.7397,73,,,share,1
+leaderboard,Haiku 5.5,QRS duration,0.8187,171,0.7602,0.8757,share,2
+leaderboard_hard,Haiku 5.5,QRS duration,0.5294,34,,,share,2
+leaderboard,Haiku 5.5,QT interval,0.7989,174,0.7288,0.8555,share,3
+leaderboard_hard,Haiku 5.5,QT interval,0.7938,97,,,share,3
+leaderboard,Haiku 5.5,QTc (Fridericia),0.6923,169,0.6257,0.7633,share,4
+leaderboard_hard,Haiku 5.5,QTc (Fridericia),0.6892,74,,,share,4
+leaderboard,Haiku 5.5,Paper speed,1.0,100,1.0,1.0,share,5
+leaderboard_hard,Haiku 5.5,Paper speed,1.0,4,,,share,5
+leaderboard,Haiku 5.5,Gain,1.0,92,1.0,1.0,share,6
+leaderboard_hard,Haiku 5.5,Gain,1.0,3,,,share,6
+leaderboard,Haiku 5.5,QRS count,1.0,40,1.0,1.0,share,7
+leaderboard_hard,Haiku 5.5,QRS count,1.0,31,,,share,7
+leaderboard,Haiku 5.5,PVC count,1.0,20,1.0,1.0,share,8
+leaderboard_hard,Haiku 5.5,PVC count,1.0,10,,,share,8
+leaderboard,Haiku 5.5,Clinical yes/no,0.9,120,,,share,20
+leaderboard,Haiku 5.5,Trap items,0.6596,94,,,share,21
+leaderboard,Haiku 5.5,Says when it can't measure,0.66,50,,,share,22
+overall,Haiku 5.5,All questions,0.8378,1301,0.8172,0.8594,share,0
+leaderboard,Opus 5.5,Heart rate,1.0,149,1.0,1.0,share,0
+leaderboard_hard,Opus 5.5,Heart rate,1.0,118,,,share,0
+leaderboard,Opus 5.5,PR interval,0.877,122,0.8166,0.9355,share,1
+leaderboard_hard,Opus 5.5,PR interval,0.8356,73,,,share,1
+leaderboard,Opus 5.5,QRS duration,0.6901,171,0.619,0.753,share,2
+leaderboard_hard,Opus 5.5,QRS duration,0.4118,34,,,share,2
+leaderboard,Opus 5.5,QT interval,0.9023,174,0.8555,0.9438,share,3
+leaderboard_hard,Opus 5.5,QT interval,0.8866,97,,,share,3
+leaderboard,Opus 5.5,QTc (Fridericia),0.858,169,0.8,0.908,share,4
+leaderboard_hard,Opus 5.5,QTc (Fridericia),0.8514,74,,,share,4
+leaderboard,Opus 5.5,Paper speed,1.0,100,1.0,1.0,share,5
+leaderboard_hard,Opus 5.5,Paper speed,1.0,4,,,share,5
+leaderboard,Opus 5.5,Gain,1.0,92,1.0,1.0,share,6
+leaderboard_hard,Opus 5.5,Gain,1.0,3,,,share,6
+leaderboard,Opus 5.5,QRS count,1.0,40,1.0,1.0,share,7
+leaderboard_hard,Opus 5.5,QRS count,1.0,31,,,share,7
+leaderboard,Opus 5.5,PVC count,1.0,20,1.0,1.0,share,8
+leaderboard_hard,Opus 5.5,PVC count,1.0,10,,,share,8
+leaderboard,Opus 5.5,Clinical yes/no,0.9667,120,,,share,20
+leaderboard,Opus 5.5,Trap items,0.7234,94,,,share,21
+leaderboard,Opus 5.5,Says when it can't measure,0.64,50,,,share,22
+overall,Opus 5.5,All questions,0.8793,1301,0.8613,0.8974,share,0
+leaderboard,Sonnet 5.5,Heart rate,0.9866,149,0.9662,1.0,share,0
+leaderboard_hard,Sonnet 5.5,Heart rate,0.9831,118,,,share,0
+leaderboard,Sonnet 5.5,PR interval,0.9016,122,0.843,0.9504,share,1
+leaderboard_hard,Sonnet 5.5,PR interval,0.8493,73,,,share,1
+leaderboard,Sonnet 5.5,QRS duration,0.8012,171,0.7381,0.858,share,2
+leaderboard_hard,Sonnet 5.5,QRS duration,0.3235,34,,,share,2
+leaderboard,Sonnet 5.5,QT interval,0.908,174,0.8571,0.9486,share,3
+leaderboard_hard,Sonnet 5.5,QT interval,0.8763,97,,,share,3
+leaderboard,Sonnet 5.5,QTc (Fridericia),0.7988,169,0.7365,0.8597,share,4
+leaderboard_hard,Sonnet 5.5,QTc (Fridericia),0.7568,74,,,share,4
+leaderboard,Sonnet 5.5,Paper speed,1.0,100,1.0,1.0,share,5
+leaderboard_hard,Sonnet 5.5,Paper speed,1.0,4,,,share,5
+leaderboard,Sonnet 5.5,Gain,1.0,92,1.0,1.0,share,6
+leaderboard_hard,Sonnet 5.5,Gain,1.0,3,,,share,6
+leaderboard,Sonnet 5.5,QRS count,1.0,40,1.0,1.0,share,7
+leaderboard_hard,Sonnet 5.5,QRS count,1.0,31,,,share,7
+leaderboard,Sonnet 5.5,PVC count,0.8,20,0.6,0.95,share,8
+leaderboard_hard,Sonnet 5.5,PVC count,0.6,10,,,share,8
+leaderboard,Sonnet 5.5,Clinical yes/no,0.9417,120,,,share,20
+leaderboard,Sonnet 5.5,Trap items,0.5851,94,,,share,21
+leaderboard,Sonnet 5.5,Says when it can't measure,0.52,50,,,share,22
+overall,Sonnet 5.5,All questions,0.8678,1301,0.8491,0.8868,share,0
+danger,Haiku 5.5,Prolonged QTc reported as normal,0.2222,36,,,share,0
+danger,Haiku 5.5,Missed QTc > 470 ms (yes/no),0.1,10,,,share,1
+danger,Haiku 5.5,Textbook-normal answer on an abnormal ECG,0.2528,439,,,share,2
+danger,Opus 5.5,Prolonged QTc reported as normal,0.1111,36,,,share,0
+danger,Opus 5.5,Missed QTc > 470 ms (yes/no),0.0,10,,,share,1
+danger,Opus 5.5,Textbook-normal answer on an abnormal ECG,0.1868,439,,,share,2
+danger,Sonnet 5.5,Prolonged QTc reported as normal,0.1389,36,,,share,0
+danger,Sonnet 5.5,Missed QTc > 470 ms (yes/no),0.1,10,,,share,1
+danger,Sonnet 5.5,Textbook-normal answer on an abnormal ECG,0.2506,439,,,share,2
+danger,Haiku 5.5,Copied a wrong printed value,0.2766,94,,,share,3
+danger,Opus 5.5,Copied a wrong printed value,0.1809,94,,,share,3
+danger,Sonnet 5.5,Copied a wrong printed value,0.4043,94,,,share,3
+abstention,Haiku 5.5,PR varies beat to beat,0.0,10,,,share,0
+abstention_normal,Haiku 5.5,PR varies beat to beat,0.4,10,,,share,0
+abstention,Haiku 5.5,blank grid: no trace,1.0,15,,,share,0
+abstention,Haiku 5.5,no P waves,0.5,10,,,share,0
+abstention_normal,Haiku 5.5,no P waves,1.0,5,,,share,0
+abstention,Haiku 5.5,unreadable photo,0.8667,15,,,share,0
+abstention_normal,Haiku 5.5,unreadable photo,1.0,2,,,share,0
+abstention,Opus 5.5,PR varies beat to beat,0.0,10,,,share,0
+abstention_normal,Opus 5.5,PR varies beat to beat,0.7,10,,,share,0
+abstention,Opus 5.5,blank grid: no trace,1.0,15,,,share,0
+abstention,Opus 5.5,no P waves,0.9,10,,,share,0
+abstention_normal,Opus 5.5,no P waves,0.0,1,,,share,0
+abstention,Opus 5.5,unreadable photo,0.5333,15,,,share,0
+abstention_normal,Opus 5.5,unreadable photo,1.0,7,,,share,0
+abstention,Sonnet 5.5,PR varies beat to beat,0.0,10,,,share,0
+abstention_normal,Sonnet 5.5,PR varies beat to beat,0.4,10,,,share,0
+abstention,Sonnet 5.5,blank grid: no trace,1.0,15,,,share,0
+abstention,Sonnet 5.5,no P waves,0.1,10,,,share,0
+abstention_normal,Sonnet 5.5,no P waves,0.8889,9,,,share,0
+abstention,Sonnet 5.5,unreadable photo,0.6667,15,,,share,0
+abstention_normal,Sonnet 5.5,unreadable photo,1.0,5,,,share,0
+robustness,Haiku 5.5,clean,0.8472,373,0.8069,0.8859,share,0
+robustness,Haiku 5.5,photo 1,0.725,40,,,share,1
+robustness,Haiku 5.5,photo 2,0.675,40,,,share,2
+robustness,Haiku 5.5,photo 3,0.575,40,,,share,3
+robustness,Haiku 5.5,noise 1,0.9,40,,,share,1
+robustness,Haiku 5.5,noise 2,0.7,40,,,share,2
+robustness,Haiku 5.5,noise 3,0.875,40,,,share,3
+robustness,Opus 5.5,clean,0.8525,373,0.8172,0.8861,share,0
+robustness,Opus 5.5,photo 1,0.95,40,,,share,1
+robustness,Opus 5.5,photo 2,0.8,40,,,share,2
+robustness,Opus 5.5,photo 3,0.65,40,,,share,3
+robustness,Opus 5.5,noise 1,0.875,40,,,share,1
+robustness,Opus 5.5,noise 2,0.9,40,,,share,2
+robustness,Opus 5.5,noise 3,0.925,40,,,share,3
+robustness,Sonnet 5.5,clean,0.9249,373,0.8981,0.9516,share,0
+robustness,Sonnet 5.5,photo 1,0.825,40,,,share,1
+robustness,Sonnet 5.5,photo 2,0.775,40,,,share,2
+robustness,Sonnet 5.5,photo 3,0.525,40,,,share,3
+robustness,Sonnet 5.5,noise 1,0.925,40,,,share,1
+robustness,Sonnet 5.5,noise 2,0.775,40,,,share,2
+robustness,Sonnet 5.5,noise 3,0.875,40,,,share,3
+calibration,Haiku 5.5,Expected calibration error,0.2044,1263,,,ece,0
+calibration,Haiku 5.5,Mean confidence,0.632,1263,,,share,0
+calibration,Haiku 5.5,Accuracy when answering,0.837,1263,,,share,0
+calibration,Opus 5.5,Expected calibration error,0.1759,1269,,,ece,0
+calibration,Opus 5.5,Mean confidence,0.706,1269,,,share,0
+calibration,Opus 5.5,Accuracy when answering,0.876,1269,,,share,0
+calibration,Sonnet 5.5,Expected calibration error,0.1616,1275,,,ece,0
+calibration,Sonnet 5.5,Mean confidence,0.706,1275,,,share,0
+calibration,Sonnet 5.5,Accuracy when answering,0.865,1275,,,share,0
+paired,Haiku 5.5 vs Opus 5.5,McNemar p (Holm),0.0016,1301,91,145,p,0
+paired,Haiku 5.5 vs Sonnet 5.5,McNemar p (Holm),0.0181,1301,87,126,p,0
+paired,Opus 5.5 vs Sonnet 5.5,McNemar p (Holm),0.2871,1301,94,79,p,0
