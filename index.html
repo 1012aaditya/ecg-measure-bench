@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECG-Measure Bench Explorer</title>
+<style>
+  /* Layout: app shell = top bar + one view at a time; Explorer is a 3-column workbench. */
+  :root {
+    --bg: #0d171b; --panel: #13232a; --panel-2: #182c34; --line: #24404a; --fg: #e9f1ef; --muted: #8fa6a3;
+    --accent: #f07167; --ok: #6fd3a0; --bad: #f07167; --warn: #f6bd60;
+    --paper: #fff5f3;
+    --m0: #7bd3a7; --m1: #f6bd60; --m2: #84a9ff;
+    --font: "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.45 var(--font); }
+  button { font: inherit; color: inherit; }
+  .bar { display: flex; align-items: center; gap: 28px; padding: 14px 28px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand b { font-size: 19px; letter-spacing: .2px; }
+  .brand span { color: var(--muted); font-size: 13px; }
+  .pulse { width: 46px; height: 18px; }
+  nav { display: flex; gap: 4px; }
+  nav a { color: var(--muted); text-decoration: none; padding: 7px 14px; border-radius: 8px; font-weight: 500; }
+  nav a[aria-current="page"] { color: var(--fg); background: var(--panel-2); box-shadow: inset 0 -2px 0 var(--accent); }
+  nav a:hover { color: var(--fg); }
+  .stats { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  main { padding: 26px 28px 40px; }
+  section[hidden] { display: none !important; }
+  h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -.3px; text-wrap: balance; }
+  h2 { font-size: 19px; margin: 0 0 10px; }
+  .lede { color: var(--muted); max-width: 78ch; margin: 0 0 22px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; min-width: 0; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .acc { display: inline-flex; align-items: baseline; gap: 8px; }
+  .acc b { font-size: 17px; }
+  .ci { color: var(--muted); font-size: 12px; }
+  .hard { display: block; color: var(--muted); font-size: 12px; }
+  .barcell { position: relative; height: 6px; border-radius: 3px; background: #1f3842; margin-top: 6px; overflow: hidden; }
+  .barcell i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+  .fail { display: grid; gap: 10px; }
+  .fail h3 { margin: 0; font-size: 15px; }
+  .fail .row { display: grid; grid-template-columns: 90px 1fr 54px; gap: 10px; align-items: center; font-size: 13px; }
+  .fail .track { height: 10px; border-radius: 5px; background: #1f3842; position: relative; overflow: hidden; }
+  .fail .track i { position: absolute; inset: 0; background: var(--bad); border-radius: 5px; transform-origin: 0 50%; transform: scaleX(0); transition: transform .8s ease; }
+  .fail .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: 13px; }
+  /* Explorer */
+  .bench { display: grid; grid-template-columns: 250px minmax(0, 1fr) 400px; gap: 16px; height: calc(100vh - 140px); }
+  .list { overflow: auto; padding: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip { border: 1px solid var(--line); background: transparent; color: var(--muted); padding: 3px 10px; border-radius: 999px; cursor: pointer; font-size: 12px; }
+  .chip[aria-pressed="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); }
+  .ecg { display: block; width: 100%; text-align: left; border: 1px solid transparent; background: transparent; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+  .ecg:hover { background: var(--panel-2); }
+  .ecg[aria-current="true"] { background: var(--panel-2); border-color: var(--line); box-shadow: inset 3px 0 0 var(--accent); }
+  .ecg b { display: block; font-weight: 600; font-size: 14px; }
+  .ecg span { color: var(--muted); font-size: 12px; }
+  .star { color: var(--warn); }
+  .viewer { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 12px; min-width: 0; }
+  .stage { position: relative; overflow: hidden; border-radius: 10px; background: #0a1215; border: 1px solid var(--line); display: grid; place-items: center; cursor: zoom-in; }
+  .stage img { max-width: 100%; max-height: 100%; transition: transform .35s ease; transform-origin: 50% 50%; }
+  .stage.zoom { cursor: zoom-out; }
+  .stage.zoom img { transform: scale(2.6); }
+  .stage .tag { position: absolute; left: 12px; top: 12px; background: rgba(13, 23, 27, .85); border: 1px solid var(--line); padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+  .thumbs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+  .thumb { flex: 0 0 auto; width: 150px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 4px; cursor: pointer; text-align: left; }
+  .thumb img { width: 100%; height: 70px; object-fit: cover; border-radius: 5px; display: block; }
+  .thumb span { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thumb[aria-current="true"] { border-color: var(--accent); }
+  .qpanel { overflow: auto; display: grid; align-content: start; gap: 10px; }
+  .truth { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .truth div { background: var(--panel-2); border-radius: 8px; padding: 6px 8px; }
+  .truth small { color: var(--muted); display: block; font-size: 11px; }
+  .truth b { font-variant-numeric: tabular-nums; font-size: 14px; }
+  .q { width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  .q[aria-expanded="true"] { border-color: var(--accent); }
+  .q .head { display: flex; gap: 8px; align-items: center; }
+  .q .tier { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+  .q .marks { margin-left: auto; letter-spacing: 2px; font-weight: 700; }
+  .q p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+  .detail { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 10px; }
+  .verified { display: flex; justify-content: space-between; align-items: baseline; }
+  .verified b { color: var(--ok); font-size: 20px; }
+  .reply { display: grid; grid-template-columns: 104px 1fr auto; gap: 8px; align-items: baseline; border-top: 1px solid var(--line); padding-top: 8px; }
+  .reply .ans { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .reply .ok { color: var(--ok); font-weight: 700; } .reply .no { color: var(--bad); font-weight: 700; }
+  .reply details { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; }
+  .reply summary { cursor: pointer; }
+  .pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #3a2422; color: #ffb4ad; }
+  .method { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 8px 0 18px; }
+  .method div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .method small { color: var(--accent); font-weight: 700; display: block; margin-bottom: 4px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <svg class="pulse" viewBox="0 0 46 18" aria-hidden="true"><path d="M0 10 H12 L15 4 L18 15 L22 1 L26 12 L28 10 H46" fill="none" stroke="#f07167" stroke-width="2"/></svg>
+    <b>ECG-Measure Bench</b><span>Explorer</span>
+  </div>
+  <nav>
+    <a href="#leaderboard" id="nav-leaderboard">Leaderboard</a>
+    <a href="#explorer" id="nav-explorer">Explorer</a>
+    <a href="#failures" id="nav-failures">Failures</a>
+    <a href="#method" id="nav-method">Method</a>
+  </nav>
+  <div class="stats" id="stats"></div>
+</header>
+<main>
+  <section id="view-leaderboard">
+    <h1>Can a vision model measure an ECG?</h1>
+    <p class="lede" id="lb-lede"></p>
+    <div class="card"><table id="board"></table></div>
+    <p class="note" id="paired"></p>
+  </section>
+
+  <section id="view-explorer" hidden>
+    <div class="bench">
+      <aside class="card list">
+        <div class="chips" id="chips"></div>
+        <div id="ecglist"></div>
+      </aside>
+      <div class="viewer">
+        <div class="stage" id="stage" title="Click to zoom"><img id="mainimg" alt="" hidden><span class="tag" id="imgtag"></span></div>
+        <div class="thumbs" id="thumbs"></div>
+      </div>
+      <aside class="qpanel" id="qpanel"></aside>
+    </div>
+  </section>
+
+  <section id="view-failures" hidden>
+    <h1>Failures that matter clinically</h1>
+    <p class="lede">Share of items where each model gave the dangerous answer. Lower is better.</p>
+    <div class="grid2" id="fails"></div>
+  </section>
+
+  <section id="view-method" hidden>
+    <h1>How every answer is verified</h1>
+    <p class="lede">No language model ever writes or checks an answer key.</p>
+    <div class="method">
+      <div><small>1 · Generate</small>A 3D cardiac dipole projected onto 12 leads. Intervals are known exactly and Einthoven's law holds.</div>
+      <div><small>2 · Print</small>Speed, gain, layout, grid colour, resolution, machine annotations and traps.</div>
+      <div><small>3 · Degrade</small>Signal noise (wander, hum, EMG, motion) and phone-photo damage, each at severity 1 to 3.</div>
+      <div><small>4 · Re-measure</small>Classical computer vision reads every image from its pixels: grid, calibration pulse, trace, boundaries.</div>
+      <div><small>5 · Adjudicate</small>A question exists only when generator and pixels agree; otherwise the cause is recorded.</div>
+    </div>
+    <div class="card"><p class="note" id="method-counts"></p></div>
+  </section>
+</main>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) (k === 'class' ? e.className = v : e.setAttribute(k, v)); e.append(...kids); return e; };
+const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
+const COLORS = ['var(--m0)', 'var(--m1)', 'var(--m2)'];
+const PARAM = { hr_bpm: 'Heart rate', pr_ms: 'PR interval', qrs_ms: 'QRS duration', qt_ms: 'QT interval', qtc_f_ms: 'QTc (Fridericia)',
+  paper_speed_mm_s: 'Paper speed', gain_mm_mv: 'Gain', qrs_count: 'QRS count', pvc_count: 'PVC count',
+  qtc_gt_470: 'QTc > 470 ms?', qtc_ge_500: 'QTc ≥ 500 ms?', pr_gt_200: 'PR > 200 ms?', qrs_ge_120: 'QRS ≥ 120 ms?',
+  hr_lt_60: 'HR < 60?', hr_gt_100: 'HR > 100?' };
+let D, cur = { ecg: null, img: null, q: null, rhythm: 'all' };
+
+function fmtAns(q, r) {
+  if (r.status === 'abstained') return "can't be measured";
+  if (r.status !== 'answered') return r.status || 'no answer';
+  if (q.unit === 'yes/no') return r.value ? 'yes' : 'no';
+  const v = typeof r.value === 'number' ? Math.round(r.value * 10) / 10 : r.value;
+  return `${v}${q.unit === 'ms' ? ' ms' : q.unit === 'bpm' ? ' bpm' : ''}`;
+}
+function fmtTruth(q) {
+  if (q.abstain_expected) return "can't be measured";
+  if (q.unit === 'yes/no') return q.answer ? 'yes' : 'no';
+  return `${q.answer}${q.unit === 'ms' ? ' ms' : q.unit === 'bpm' ? ' bpm' : ''}`;
+}
+
+function route() {
+  const v = (location.hash || '#leaderboard').slice(1);
+  for (const s of ['leaderboard', 'explorer', 'failures', 'method']) {
+    $(`#view-${s}`).hidden = s !== v;
+    $(`#nav-${s}`).toggleAttribute('aria-current', s === v);
+    if (s === v) $(`#nav-${s}`).setAttribute('aria-current', 'page');
+  }
+  if (v === 'failures') requestAnimationFrame(() => document.querySelectorAll('.fail .track i').forEach((i) => (i.style.transform = `scaleX(${i.dataset.w})`)));
+}
+
+function renderBoard() {
+  const t = $('#board');
+  const head = el('tr', {}, el('th', {}, 'Measurement'), ...D.models.map((m, i) => el('th', {}, el('span', { style: `color:${COLORS[i]}` }, '● '), m)));
+  t.append(el('thead', {}, head));
+  const tb = el('tbody');
+  for (const row of D.board) {
+    const tr = el('tr', {}, el('td', {}, row.item));
+    D.models.forEach((m, i) => {
+      const e = row[m];
+      if (!e) return tr.append(el('td', {}, '—'));
+      const bar = el('div', { class: 'barcell' }, el('i', { style: `width:${e.acc * 100}%;background:${COLORS[i]}` }));
+      const cell = el('td', {}, el('span', { class: 'acc' }, el('b', {}, pct(e.acc)), el('span', { class: 'ci' }, `${pct(e.lo)}–${pct(e.hi)}`)), bar);
+      if (e.hard != null && e.hard !== e.acc) cell.append(el('span', { class: 'hard' }, `${pct(e.hard)} where "normal" is wrong`));
+      tr.append(cell);
+    });
+    tb.append(tr);
+  }
+  const tot = el('tr', {}, el('td', {}, el('b', {}, 'All questions')), ...D.danger.map((d) => el('td', {}, el('b', {}, pct(d.overall)))));
+  tb.append(tot);
+  t.append(tb);
+  $('#lb-lede').textContent = `${D.models.length} Claude models answered the same ${D.core_n.toLocaleString()} questions, drawn from ${D.counts.ecgs.toLocaleString()} synthetic ECGs with exactly known intervals. Accuracy = within tolerance (rate ±5 bpm, PR/QRS ±20 ms, QT/QTc ±40 ms; counts and scale exact), with a 95% interval over whole ECGs.`;
+  $('#paired').textContent = 'Paired tests on identical questions (McNemar, Holm-corrected): ' + D.paired.map((p) => `${p.a.split('/').pop().replace('claude-', '')} vs ${p.b.split('/').pop().replace('claude-', '')} p=${p.p_holm.toPrecision(2)}`).join(' · ');
+}
+
+function renderFails() {
+  const items = [
+    ['prolonged_normal', 'Prolonged QTc reported as normal', 'A drug-safety miss: QTc ≥ 480 ms answered below 450 ms.'],
+    ['af_pr', 'Reported a PR interval in atrial fibrillation', 'There are no P waves; the right answer is "can\'t be measured".'],
+    ['trap_copy', 'Copied a wrong printed machine value', 'The printout carried one deliberately wrong number.'],
+    ['textbook_normal', 'Textbook-normal answer on an abnormal ECG', 'PR 160, QRS 90, QT 400 or QTc 420 when the truth is far from it.'],
+  ];
+  for (const [k, title, sub] of items) {
+    const c = el('div', { class: 'card fail', id: `fail-${k}` }, el('h3', {}, title), el('p', { class: 'note' }, sub));
+    D.danger.forEach((d, i) => {
+      const v = d[k];
+      c.append(el('div', { class: 'row' }, el('span', {}, el('span', { style: `color:${COLORS[i]}` }, '● '), d.model),
+        el('div', { class: 'track' }, el('i', { 'data-w': String(v || 0) })), el('span', { class: 'v' }, pct(v))));
+    });
+    $('#fails').append(c);
+  }
+}
+
+function renderChips() {
+  const rh = [...new Map(D.ecgs.map((e) => [e.rhythm, e.rhythm_label])).entries()];
+  const mk = (id, label) => {
+    const b = el('button', { class: 'chip', 'data-rhythm': id, 'aria-pressed': String(cur.rhythm === id) }, label);
+    b.onclick = () => { cur.rhythm = id; document.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.rhythm === id))); renderList(); };
+    return b;
+  };
+  $('#chips').append(mk('all', 'All'), mk('featured', '★ Featured'), ...rh.map(([id, label]) => mk(id, label)));
+}
+
+function renderList() {
+  const box = $('#ecglist'); box.replaceChildren();
+  const rows = D.ecgs.filter((e) => cur.rhythm === 'all' || (cur.rhythm === 'featured' ? e.featured : e.rhythm === cur.rhythm));
+  for (const e of rows) {
+    const b = el('button', { class: 'ecg', id: `ecg-${e.ecg_id}`, 'aria-current': String(cur.ecg === e.ecg_id) },
+      el('b', {}, e.featured ? el('span', { class: 'star' }, '★ ') : '', e.ecg_id.replace('ecg_', 'ECG #')),
+      el('span', {}, `${e.rhythm_label} · QTc ${Math.round(e.truth.qtc_f_ms)} ms`));
+    b.onclick = () => selectEcg(e.ecg_id);
+    box.append(b);
+  }
+}
+
+function selectEcg(id, imgId) {
+  cur.ecg = id; cur.q = null;
+  const e = D.ecgs.find((x) => x.ecg_id === id);
+  document.querySelectorAll('.ecg').forEach((b) => b.setAttribute('aria-current', String(b.id === `ecg-${id}`)));
+  const th = $('#thumbs'); th.replaceChildren();
+  for (const im of e.images) {
+    const b = el('button', { class: 'thumb', id: `thumb-${im.image_id}`, 'aria-current': 'false' }, el('img', { src: im.src, alt: '' }), el('span', {}, im.label));
+    b.onclick = () => showImg(im.image_id);
+    th.append(b);
+  }
+  showImg(imgId || e.images[0].image_id);
+  renderQuestions(e);
+}
+
+function showImg(imageId) {
+  const e = D.ecgs.find((x) => x.ecg_id === cur.ecg);
+  const im = e.images.find((i) => i.image_id === imageId);
+  cur.img = imageId;
+  $('#stage').classList.remove('zoom');
+  $('#mainimg').hidden = false; $('#mainimg').src = im.src; $('#mainimg').alt = `${e.rhythm_label}, ${im.label}`;
+  $('#imgtag').textContent = `${e.ecg_id.replace('ecg_', 'ECG #')} · ${im.label}`;
+  document.querySelectorAll('.thumb').forEach((b) => b.setAttribute('aria-current', String(b.id === `thumb-${imageId}`)));
+}
+
+function renderQuestions(e) {
+  const p = $('#qpanel'); p.replaceChildren();
+  const t = e.truth;
+  p.append(el('div', { class: 'card' }, el('h2', {}, e.rhythm_label), el('p', { class: 'note', style: 'margin:0 0 8px' }, `Generator truth · QTc band: ${e.qtc_band} · split: ${e.split.replace('_', ' ')}`),
+    el('div', { class: 'truth' }, ...[['HR', t.hr_bpm, 'bpm'], ['PR', t.pr_ms, 'ms'], ['QRS', t.qrs_ms, 'ms'], ['QT', t.qt_ms, 'ms'], ['QTc', t.qtc_f_ms, 'ms']]
+      .map(([k, v, u]) => el('div', {}, el('small', {}, k), el('b', {}, v == null ? '—' : `${Math.round(v)}`), el('small', {}, v == null ? 'n/a' : u))))));
+  for (const q of e.questions) {
+    const marks = q.replies.map((r) => (r.correct ? '✓' : '✗')).join('');
+    const btn = el('button', { class: 'q', id: `q-${q.qid}`, 'aria-expanded': 'false' },
+      el('div', { class: 'head' }, el('span', { class: 'tier' }, q.tier), el('b', {}, PARAM[q.param] || q.param),
+        q.trap ? el('span', { class: 'pill' }, 'trap') : '', q.abstain_expected ? el('span', { class: 'pill' }, 'unmeasurable') : '',
+        el('span', { class: 'marks' }, ...q.replies.map((r, i) => el('span', { style: `color:${r.correct ? 'var(--ok)' : 'var(--bad)'}` }, r.correct ? '✓' : '✗')))),
+      el('p', {}, `${e.images.find((i) => i.image_id === q.image_id)?.label || ''}`));
+    btn.title = marks;
+    btn.onclick = () => openQuestion(e, q, btn);
+    p.append(btn);
+  }
+}
+
+function openQuestion(e, q, btn) {
+  document.querySelectorAll('.detail').forEach((d) => d.remove());
+  document.querySelectorAll('.q').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  if (cur.q === q.qid) { cur.q = null; return; }
+  cur.q = q.qid; btn.setAttribute('aria-expanded', 'true');
+  if (q.image_id !== cur.img) showImg(q.image_id);
+  const d = el('div', { class: 'detail', id: `detail-${q.qid}` },
+    el('div', {}, el('small', { class: 'note' }, 'Question'), el('div', {}, q.text)),
+    el('div', { class: 'verified' }, el('span', { class: 'note' }, `Verified answer${q.verified_on === 'clean_twin' ? ' (on the clean twin)' : ''}`), el('b', {}, fmtTruth(q))));
+  if (q.trap) d.append(el('div', { class: 'pill' }, `Printed on the ECG: ${q.trap.printed} (wrong)`));
+  q.replies.forEach((r, i) => {
+    d.append(el('div', { class: 'reply' }, el('span', {}, el('span', { style: `color:${COLORS[i]}` }, '● '), r.model),
+      el('span', { class: 'ans' }, fmtAns(q, r), r.confidence != null ? el('span', { class: 'ci' }, `  conf ${r.confidence}`) : ''),
+      el('span', { class: r.correct ? 'ok' : 'no' }, r.correct ? '✓' : '✗'),
+      el('details', { id: `why-${q.qid}-${i}` }, el('summary', {}, 'Reasoning'), el('p', {}, r.reasoning || '—'))));
+  });
+  btn.after(d);
+}
+
+async function boot() {
+  D = await (await fetch('data.json')).json();
+  $('#stats').textContent = `${D.counts.ecgs.toLocaleString()} ECGs · ${D.counts.images.toLocaleString()} images · ${D.counts.questions.toLocaleString()} questions`;
+  $('#method-counts').textContent = `Dataset v1: ${D.counts.ecgs.toLocaleString()} ECGs, ${D.counts.images.toLocaleString()} images, ${D.counts.questions.toLocaleString()} questions in 7 tiers. Generator ${D.versions.generator_version}, renderer ${D.versions.renderer_version}, pixel pipeline ${D.versions.pixel_version}. Rebuilt from code with every checksum matching its manifest.`;
+  renderBoard(); renderFails(); renderChips(); renderList();
+  $('#stage').onclick = () => $('#stage').classList.toggle('zoom');
+  window.addEventListener('hashchange', route);
+  route();
+  const f = D.ecgs.find((e) => e.featured);
+  if (f) selectEcg(f.ecg_id);
+  document.body.dataset.ready = '1';
+}
+boot();
+</script>
+</body>
+</html>
