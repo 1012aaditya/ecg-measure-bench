@@ -10,7 +10,7 @@ Innodata Frontier AI Hackathon 2026 · Track 2 "Visual Task Factory".
 | --- | --- |
 | Live Explorer | https://1012aaditya.github.io/ecg-measure-bench/ |
 | Benchmark download | [ecg_measure_bench_core_v1.zip](https://github.com/1012aaditya/ecg-measure-bench/releases/download/v1.0/ecg_measure_bench_core_v1.zip) (445 MB): the 1,301 leaderboard questions + controls, 1,262 images, verified answers, three models' raw replies |
-| Demo video (2:45) | [Releases › v1.0](https://github.com/1012aaditya/ecg-measure-bench/releases/tag/v1.0) |
+| Demo video (2:45) | [ecg_measure_bench_intro.mp4](https://github.com/1012aaditya/ecg-measure-bench/releases/download/v1.0/ecg_measure_bench_intro.mp4) · [platform walkthrough](https://github.com/1012aaditya/ecg-measure-bench/releases/download/v1.0/platform_demo.mp4) · [all release files](https://github.com/1012aaditya/ecg-measure-bench/releases/tag/v1.0) |
 | Prototype brief | [`docs/BRIEF.md`](docs/BRIEF.md) |
 | Full results | [`data/v1/results/report.md`](data/v1/results/report.md) · [`summary.json`](data/v1/results/summary.json) |
 
